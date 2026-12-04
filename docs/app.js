@@ -36,6 +36,50 @@ const LS = {
   set(k, v) { try { localStorage.setItem('homeroom.' + k, JSON.stringify(v)); } catch {} },
 };
 
+// ---------- Icons ----------
+// One set of line icons, modeled on the Mac app's (SF Symbols), all drawn in the text color.
+
+const svg = (d, cls = '') => `<svg viewBox="0 0 20 20" class="ico ${cls}" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const GEAR = '<path d="M10 6.8a3.2 3.2 0 1 0 0 6.4 3.2 3.2 0 0 0 0-6.4Zm7.2 4.4-1.5-.3a5.9 5.9 0 0 1-.6 1.5l.9 1.3-1.6 1.6-1.3-.9c-.5.3-1 .5-1.5.6l-.3 1.5H8.7l-.3-1.5a5.9 5.9 0 0 1-1.5-.6l-1.3.9-1.6-1.6.9-1.3a5.9 5.9 0 0 1-.6-1.5l-1.5-.3V8.8l1.5-.3c.1-.5.3-1 .6-1.5l-.9-1.3 1.6-1.6 1.3.9c.5-.3 1-.5 1.5-.6l.3-1.5h2.6l.3 1.5c.5.1 1 .3 1.5.6l1.3-.9 1.6 1.6-.9 1.3c.3.5.5 1 .6 1.5l1.5.3v2.4Z"/>';
+const I = {
+  gear: GEAR,
+  sidebar: '<rect x="2.5" y="3.5" width="15" height="13" rx="2.5"/><path d="M7.5 3.5v13"/>',
+  chevronLeft: '<path d="M12.5 4.5 7 10l5.5 5.5"/>',
+  chevronRight: '<path d="M7.5 4.5 13 10l-5.5 5.5"/>',
+  chevronDown: '<path d="M5 7.5l5 5 5-5"/>',
+  compress: '<rect x="3" y="7.5" width="14" height="5" rx="1.5"/><path d="M10 1.8v3.6M8.2 3.8 10 5.4l1.8-1.6M10 18.2v-3.6M8.2 16.2 10 14.6l1.8 1.6"/>',
+  expand: '<rect x="3" y="5" width="14" height="10" rx="1.5"/><path d="M10 7.3v5.4M8.4 8.9 10 7.3l1.6 1.6M8.4 11.1 10 12.7l1.6-1.6"/>',
+  ruler: '<rect x="2.5" y="6.5" width="15" height="7" rx="1.5"/><path d="M5.5 6.5v3M8.5 6.5v2M11.5 6.5v3M14.5 6.5v2"/>',
+  plus: '<path d="M10 4v12M4 10h12"/>',
+  pencil: '<path d="M13.6 3.6a1.8 1.8 0 0 1 2.6 2.6L7 15.4l-3.4.9.9-3.4z"/><path d="M12.3 4.9l2.8 2.8"/>',
+  trash: '<path d="M3.8 5.5h12.4M8 5.5V4a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v1.5"/><path d="M5.3 5.5l.8 10.6a1.5 1.5 0 0 0 1.5 1.4h4.8a1.5 1.5 0 0 0 1.5-1.4l.8-10.6"/><path d="M8.4 8.5v6M11.6 8.5v6"/>',
+  copy: '<rect x="7" y="2.8" width="9.5" height="11" rx="1.8"/><path d="M13 14.5v.8a1.8 1.8 0 0 1-1.8 1.8H5.3a1.8 1.8 0 0 1-1.8-1.8V8a1.8 1.8 0 0 1 1.8-1.8H7"/>',
+  check: '<path d="M4.5 10.5l3.6 3.6 7.4-8.2"/>',
+  video: '<rect x="2.3" y="5.3" width="10.7" height="9.4" rx="2.2"/><path d="M13 8.7l4.2-2.4v7.4L13 11.3"/>',
+  link: '<path d="M8.6 11.4a3 3 0 0 0 4.2 0l2.7-2.7a3 3 0 0 0-4.2-4.2l-1.1 1.1"/><path d="M11.4 8.6a3 3 0 0 0-4.2 0l-2.7 2.7a3 3 0 0 0 4.2 4.2l1.1-1.1"/>',
+  arrowUpRight: '<path d="M6 14 14 6M7.5 6H14v6.5"/>',
+  xmark: '<path d="M5.5 5.5l9 9M14.5 5.5l-9 9"/>',
+  repeat: '<path d="M15.6 10a5.6 5.6 0 1 1-1.7-4"/><path d="M14.4 2.8v3.6h-3.6"/>',
+  warn: '<path d="M8.7 3.8a1.5 1.5 0 0 1 2.6 0l6 10.6a1.5 1.5 0 0 1-1.3 2.2H4a1.5 1.5 0 0 1-1.3-2.2z"/><path d="M10 8v3.6M10 14.2v.1"/>',
+  warnFill: '<path d="M8.7 3.8a1.5 1.5 0 0 1 2.6 0l6 10.6a1.5 1.5 0 0 1-1.3 2.2H4a1.5 1.5 0 0 1-1.3-2.2z" fill="currentColor"/><path d="M10 8v3.6M10 14.2v.1" stroke="var(--paper)" stroke-width="1.8"/>',
+  cup: '<path d="M4.5 6.5h9v3.8a4.5 4.5 0 0 1-9 0z"/><path d="M13.5 7.6h1a2 2 0 0 1 0 4h-1.3"/><path d="M2.8 16.5h14.4"/>',
+  eye: '<path d="M2 10s3-5.5 8-5.5S18 10 18 10s-3 5.5-8 5.5S2 10 2 10z"/><circle cx="10" cy="10" r="2.5"/>',
+  eyeSlash: '<path d="M2 10s3-5.5 8-5.5S18 10 18 10s-3 5.5-8 5.5S2 10 2 10z"/><circle cx="10" cy="10" r="2.5"/><path d="M3.5 3.5l13 13"/>',
+  person: '<circle cx="10" cy="10" r="7.5"/><circle cx="10" cy="8.2" r="2.6"/><path d="M5 15.5c1.2-2 2.9-3 5-3s3.8 1 5 3"/>',
+  calendar: '<rect x="3" y="4.5" width="14" height="12.5" rx="2"/><path d="M3 8.5h14M7 2.8v3M13 2.8v3"/>',
+  updown: '<path d="M10 3v14M7 6l3-3 3 3M7 14l3 3 3-3"/>',
+  bell: '<path d="M5.5 13.5V9a4.5 4.5 0 0 1 9 0v4.5l1.2 1.5H4.3z"/><path d="M8.3 17a1.8 1.8 0 0 0 3.4 0"/>',
+  tray: '<path d="M3 11.5 5 4.5h10l2 7v4a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 15.5z"/><path d="M3 11.5h4l1 2h4l1-2h4"/>',
+};
+const icon = (name, cls) => svg(I[name], cls);
+const EYE = icon('eye'), EYE_OFF = icon('eyeSlash');
+const ICONS = {
+  account: icon('person'), general: icon('gear'), calendar: icon('calendar'),
+  resizing: icon('updown'), reminders: icon('bell'), backup: icon('tray'),
+};
+/// Fills the icons written into the page as <span data-icon="name">.
+function fillStaticIcons() { document.querySelectorAll('[data-icon]').forEach(el => { el.innerHTML = icon(el.dataset.icon); }); }
+
 // ---------- Dates ----------
 
 const keyOf = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -368,11 +412,11 @@ function renderTop() {
   note.classList.remove('warn');
   if (S.settings.exactTimes && any) {
     const n = layout(days, 0).overlaps.length;
-    note.textContent = n === 0 ? '✓ Exact times · no overlaps this week'
-      : `⚠ Exact times · ${spelled(n).toLowerCase()} overlap${n === 1 ? '' : 's'} this week`;
+    note.innerHTML = (n === 0 ? icon('check', 'inline') + ' Exact times · no overlaps this week'
+      : icon('warn', 'inline') + ` Exact times · ${spelled(n).toLowerCase()} overlap${n === 1 ? '' : 's'} this week`);
     if (n) note.classList.add('warn');
   } else if (!any) {
-    note.textContent = S.events.length ? 'A quiet week. Click any time to add a class.' : 'Your week is wide open. Click any time to add a class.';
+    note.innerHTML = icon('cup', 'inline') + ' ' + (S.events.length ? 'A quiet week. Click any time to add a class.' : 'Your week is wide open. Click any time to add a class.');
   } else note.textContent = '';
   void z;
 }
@@ -444,7 +488,7 @@ function eventHTML(p, days, colW, H, exact) {
   const selected = S.popoverId === p.id;
   const past = S.settings.dimPast && o.endDate < new Date();
   const timeText = p.cont ? `until ${clock(shownEnd)}` : (compact ? clock(shownStart) : range(shownStart, shownEnd));
-  const repeat = e.repeatsWeekly && !compact ? ' ↻' : '';
+  const repeat = e.repeatsWeekly && !compact ? ' ' + icon('repeat', 'tiny') : '';
   const z = selected ? 50 : 1 + Math.round(start / 20);
   const vars = evVars(e.colorIndex);
   let out = `<div class="ev ${compact ? 'compact' : ''} ${tall ? 'tall' : ''} ${selected ? 'selected' : ''} ${past ? 'past' : ''}"
@@ -453,7 +497,7 @@ function eventHTML(p, days, colW, H, exact) {
     aria-label="${esc(e.name)}, ${esc(range(o.start, o.end))}${exact && p.overlaps ? ', overlaps another class' : ''}">
     <div class="body"><div class="name">${esc(e.name)}</div><div class="time">${esc(timeText)}${repeat}</div>
     ${!compact && e.topic && h > 62 ? `<div class="topic">${esc(e.topic)}</div>` : ''}</div>
-    ${exact && p.overlaps ? '<span class="warn">▲</span>' : ''}
+    ${exact && p.overlaps ? `<span class="warn">${icon('warnFill')}</span>` : ''}
     ${!p.cont && o.end <= 1440 ? '<div class="resize" data-resize="1"></div>' : ''}
   </div>`;
   if (exact) {
@@ -487,7 +531,7 @@ function renderSidebar() {
       <div class="name">${esc(e.name)}</div>
       <div class="when">${live ? '<span class="live">Live now</span> · ' : esc(whenText(n, now)) + ' · '}${esc(range(n.start, n.end))}</div>
       ${e.topic ? `<div class="topic">${esc(e.topic)}</div>` : ''}
-      ${link ? `<button class="cozy primary" style="--btn:${colorOf(e.colorIndex)}" data-join="0">${isVideo(link) ? 'Join class' : 'Open link'}</button>` : ''}
+      ${link ? `<button class="cozy primary" style="--btn:${colorOf(e.colorIndex)}" data-join="0">${icon(isVideo(link) ? 'video' : 'arrowUpRight')}${isVideo(link) ? 'Join class' : 'Open link'}</button>` : ''}
     </div>`;
     if (up.length > 1) {
       html += '<div class="up-list">' + up.slice(1).map((u, i) => `<button class="up-row" data-up="${i + 1}" style="--c:${colorOf(u.event.colorIndex)}">
@@ -532,8 +576,8 @@ function renderMiniMonth() {
   }
   const el = $('#minimonth');
   el.innerHTML = `<div class="mm-head"><span class="m">${esc(fmt(m, { month: 'long' }))}</span><span class="y">${m.getFullYear()}</span>
-    <button class="hover-btn" data-mm="-1" aria-label="Previous month" title="Previous month">‹</button>
-    <button class="hover-btn" data-mm="1" aria-label="Next month" title="Next month">›</button></div>
+    <button class="hover-btn" data-mm="-1" aria-label="Previous month" title="Previous month">${icon('chevronLeft')}</button>
+    <button class="hover-btn" data-mm="1" aria-label="Next month" title="Next month">${icon('chevronRight')}</button></div>
     <div class="mm-grid">${cells}</div>`;
   el.querySelectorAll('[data-mm]').forEach(b => b.addEventListener('click', () => {
     const d = dateOf(mmMonth); d.setMonth(d.getMonth() + Number(b.dataset.mm)); mmMonth = keyOf(d); renderMiniMonth();
@@ -553,7 +597,7 @@ function renderClassList() {
     return `<div class="class-row ${hid ? 'hidden-class' : ''}" data-key="${esc(s.id)}">
       <button class="swatch" style="--c:${colorOf(s.colorIndex)}" data-color title="Change ${esc(s.name)}'s color" aria-label="Change ${esc(s.name)}'s color"></button>
       <span class="n">${esc(s.name)}</span><span class="s">${esc(s.schedule)}</span>
-      <button class="hover-btn eye" data-eye title="${hid ? 'Show' : 'Hide'} ${esc(s.name)} ${hid ? 'on' : 'from'} the calendar">${hid ? '◌' : '◉'}</button>
+      <button class="hover-btn eye" data-eye title="${hid ? 'Show' : 'Hide'} ${esc(s.name)} ${hid ? 'on' : 'from'} the calendar" aria-label="${hid ? 'Show' : 'Hide'} ${esc(s.name)}">${hid ? EYE_OFF : EYE}</button>
     </div>`;
   }).join('');
   el.querySelectorAll('[data-eye]').forEach(b => b.addEventListener('click', () => {
@@ -616,17 +660,17 @@ function renderPopover() {
   if (!p || !card) { pop.hidden = true; return; }
   const o = p.occ, e = o.event;
   const links = e.links.map((l, i) => `<div class="link-row">
-      <span class="li">${isVideo(l) ? '▶' : '↗'}</span>
+      <span class="li">${icon(isVideo(l) ? 'video' : 'link')}</span>
       <div class="lt"><div class="a">${esc(linkTitle(l))}</div><div class="b">${esc(linkHost(l))}</div></div>
-      <button class="hover-btn" data-copy="${i}" title="Copy link" aria-label="Copy link">⧉</button>
+      <button class="hover-btn" data-copy="${i}" title="Copy link" aria-label="Copy link">${icon('copy')}</button>
       <button class="cozy small ${i === 0 ? 'primary' : ''}" style="--btn:${colorOf(e.colorIndex)}" data-open="${i}" title="${esc(l.url)}">${i === 0 ? 'Join' : 'Open'}</button>
     </div>`).join('');
   pop.innerHTML = `<div class="pop-head" style="--c:${colorOf(e.colorIndex)}">
       <span class="dot"></span>
       <div class="titles"><div class="t">${esc(e.name)}</div>${e.topic ? `<div class="sub">${esc(e.topic)}</div>` : ''}</div>
       <div class="acts">
-        <button class="hover-btn" data-act="edit" title="Edit class (E)" aria-label="Edit class">✎</button>
-        <button class="hover-btn danger" data-act="delete" title="Delete class (Delete)" aria-label="Delete class">🗑</button>
+        <button class="hover-btn" data-act="edit" title="Edit class (E)" aria-label="Edit class">${icon('pencil')}</button>
+        <button class="hover-btn danger" data-act="delete" title="Delete class (Delete)" aria-label="Delete class">${icon('trash')}</button>
       </div>
     </div>
     <div class="pop-when"><div>${esc(fmt(o.startDate, { weekday: 'long', month: 'long', day: 'numeric' }))}</div>
@@ -645,7 +689,7 @@ function renderPopover() {
   pop.querySelector('[data-act="delete"]').onclick = () => askDelete(o);
   pop.querySelectorAll('[data-open]').forEach(b => b.onclick = () => openLink(e.links[+b.dataset.open]));
   pop.querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => {
-    try { await navigator.clipboard.writeText(e.links[+b.dataset.copy].url); b.textContent = '✓'; setTimeout(() => b.textContent = '⧉', 1500); } catch {}
+    try { await navigator.clipboard.writeText(e.links[+b.dataset.copy].url); b.innerHTML = icon('check'); b.title = 'Copied'; setTimeout(() => { b.innerHTML = icon('copy'); b.title = 'Copy link'; }, 1500); } catch {}
   });
 }
 
@@ -938,11 +982,11 @@ function renderEditor(first = false) {
       <div class="group-box">
         <div class="frow name-row"><label for="ed-name">Class</label>
           <input class="field grow" id="ed-name" data-f="name" placeholder="Name, e.g. AP Biology" value="${esc(d.name)}" autocomplete="off">
-          ${sums.length ? '<button type="button" class="hover-btn" id="ed-pick" title="Pick one of your classes (fills in its color and links)" aria-label="Pick one of your classes">⌄</button>' : ''}
+          ${sums.length ? '<button type="button" class="hover-btn" id="ed-pick" title="Pick one of your classes (fills in its color and links)" aria-label="Pick one of your classes">' + icon('chevronDown') + '</button>' : ''}
         </div>
         <div class="frow"><label for="ed-topic">Topic</label><input class="field grow" id="ed-topic" data-f="topic" placeholder="Optional" value="${esc(d.topic)}"></div>
         <div class="frow"><span class="lbl">Color</span><div class="swatches">${PALETTE.map(([n, c], i) =>
-          `<button type="button" class="${pIndex(d.colorIndex) === i ? 'on' : ''}" style="--c:${c}" data-color="${i}" title="${n}" aria-label="${n}">${pIndex(d.colorIndex) === i ? '✓' : ''}</button>`).join('')}</div></div>
+          `<button type="button" class="${pIndex(d.colorIndex) === i ? 'on' : ''}" style="--c:${c}" data-color="${i}" title="${n}" aria-label="${n}">${pIndex(d.colorIndex) === i ? icon('check', 'bold') : ''}</button>`).join('')}</div></div>
       </div>
       <div class="group-box">
         <div class="frow"><label for="ed-day">${d.repeats ? 'Starts' : 'Date'}</label><span class="grow"></span><input type="date" class="boxed" id="ed-day" data-f="day" value="${d.day}"></div>
@@ -959,7 +1003,7 @@ function renderEditor(first = false) {
         ${d.links.map((l, i) => `<div class="frow link-edit">
           <input class="field left lab" data-f="label" data-i="${i}" placeholder="Label" value="${esc(l.label)}" aria-label="Link label">
           <input class="field left url" data-f="url" data-i="${i}" placeholder="Paste the class link" value="${esc(l.url)}" aria-label="Link">
-          <button type="button" class="hover-btn danger" data-rmlink="${i}" title="Remove this link" aria-label="Remove this link">✕</button></div>`).join('')}
+          <button type="button" class="hover-btn danger" data-rmlink="${i}" title="Remove this link" aria-label="Remove this link">${icon('xmark')}</button></div>`).join('')}
         <div class="frow"><button type="button" class="hover-btn" id="ed-addlink" style="color:var(--accent);margin-left:-5px">Add another link</button></div>
       </div>
       <div class="soft-note" style="margin:-8px 4px 0">The first link becomes the Join button.</div>
@@ -1093,16 +1137,6 @@ function saveDraft() {
 
 // ---------- Settings ----------
 
-// Line icons drawn in the text color, like the toolbar's (emoji would bring their own colors).
-const svg = d => `<svg viewBox="0 0 20 20" class="ico" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
-const ICONS = {
-  account: svg('<circle cx="10" cy="10" r="7.5"/><circle cx="10" cy="8.2" r="2.6"/><path d="M5 15.5c1.2-2 2.9-3 5-3s3.8 1 5 3"/>'),
-  general: svg('<circle cx="10" cy="10" r="2.6"/><path d="M10 2.8v2M10 15.2v2M2.8 10h2M15.2 10h2M4.9 4.9l1.4 1.4M13.7 13.7l1.4 1.4M4.9 15.1l1.4-1.4M13.7 6.3l1.4-1.4"/><circle cx="10" cy="10" r="5.2"/>'),
-  calendar: svg('<rect x="3" y="4.5" width="14" height="12.5" rx="2"/><path d="M3 8.5h14M7 2.8v3M13 2.8v3"/>'),
-  resizing: svg('<path d="M10 3v14M7 6l3-3 3 3M7 14l3 3 3-3"/>'),
-  reminders: svg('<path d="M5.5 13.5V9a4.5 4.5 0 0 1 9 0v4.5l1.2 1.5H4.3z"/><path d="M8.3 17a1.8 1.8 0 0 0 3.4 0"/>'),
-  backup: svg('<path d="M3 11.5 5 4.5h10l2 7v4a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 15.5z"/><path d="M3 11.5h4l1 2h4l1-2h4"/>'),
-};
 const SECTIONS = [
   ['account', 'Account'], ['general', 'General'], ['calendar', 'Calendar'],
   ['resizing', 'Moving & resizing'], ['reminders', 'Reminders'], ['backup', 'Your classes'],
@@ -1147,8 +1181,6 @@ function srow(title, note, control) {
 const sw = (id, on) => `<label class="switch"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}><span></span></label>`;
 const sel = (id, opts, v) => `<select id="${id}">${opts.map(([val, t]) => `<option value="${esc(val)}" ${String(val) === String(v) ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
 
-const EYE = svg('<path d="M2 10s3-5.5 8-5.5S18 10 18 10s-3 5.5-8 5.5S2 10 2 10z"/><circle cx="10" cy="10" r="2.5"/>');
-const EYE_OFF = svg('<path d="M2 10s3-5.5 8-5.5S18 10 18 10s-3 5.5-8 5.5S2 10 2 10z"/><circle cx="10" cy="10" r="2.5"/><path d="M3.5 3.5l13 13"/>');
 
 function renderSettings() {
   const pages = $('#settings-pages'); if (!pages) return;
@@ -1334,6 +1366,7 @@ function renderSyncStatus() {
 // ---------- Start ----------
 
 function init() {
+  fillStaticIcons();
   loadLocal();
   S.weekStart = startOfWeek(todayKey());
   render();

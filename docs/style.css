@@ -41,7 +41,11 @@ body {
 button { font: inherit; color: inherit; }
 input, textarea, select { font: inherit; color: var(--ink); }
 [hidden] { display: none !important; }
-.ico { width: 16px; height: 16px; display: block; }
+.ico { width: 16px; height: 16px; display: block; flex: none; }
+[data-icon] { display: contents; }
+.ico.inline { display: inline-block; width: 14px; height: 14px; vertical-align: -2.5px; }
+.ico.tiny { display: inline-block; width: 10px; height: 10px; vertical-align: -1px; stroke-width: 2; }
+.ico.bold { width: 12px; height: 12px; stroke-width: 2.6; color: #fff; }
 
 #app { display: flex; height: 100vh; height: 100dvh; }
 
@@ -112,7 +116,8 @@ input, textarea, select { font: inherit; color: var(--ink); }
 .next-card .when { font-size: 12px; color: var(--ink-soft); margin-top: 2px; }
 .next-card .topic { font-size: 12px; color: var(--ink-soft); margin-top: 2px; }
 .next-card .live { color: var(--accent); font-weight: 600; }
-.next-card .cozy { margin-top: 10px; }
+.next-card .cozy { margin-top: 10px; display: inline-flex; align-items: center; gap: 6px; }
+.next-card .cozy .ico { width: 15px; height: 15px; }
 .empty-note { font-size: 12.5px; color: var(--ink-soft); }
 .up-list { margin-top: 14px; display: flex; flex-direction: column; gap: 2px; }
 .up-row {
@@ -151,8 +156,8 @@ input, textarea, select { font: inherit; color: var(--ink); }
   background: var(--c); transition: transform .1s ease;
 }
 .class-row .swatch:hover { transform: scale(1.25); }
-.class-row .n { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.class-row .s { font-size: 11.5px; color: var(--ink-soft); white-space: nowrap; }
+.class-row .n { flex: 1 0 auto; max-width: 62%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.class-row .s { flex: 0 1 auto; min-width: 0; margin-left: auto; font-size: 11.5px; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .class-row .eye { display: none; }
 .class-row:hover .eye, .class-row.hidden-class .eye { display: inline-flex; }
 .class-row:hover .s, .class-row.hidden-class .s { display: none; }
@@ -233,7 +238,8 @@ input, textarea, select { font: inherit; color: var(--ink); }
 .ev .topic { font-size: 11px; opacity: .78; margin-top: 2px; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .ev.compact .body { padding: 3px 6px 3px 9px; display: flex; gap: 5px; align-items: baseline; white-space: nowrap; }
 .ev.compact .name { flex: none; max-width: 70%; -webkit-line-clamp: 1; }
-.ev .warn { position: absolute; top: 5px; right: 5px; font-size: 9px; color: var(--accent); }
+.ev .warn { position: absolute; top: 5px; right: 5px; color: var(--accent); }
+.ev .warn .ico { width: 11px; height: 11px; }
 .ev .resize { position: absolute; left: 0; right: 0; bottom: 0; height: 9px; cursor: ns-resize; }
 .bracket {
   position: absolute; width: 5px; border: 2px solid var(--c); border-right: 0; border-radius: 1px;
@@ -292,7 +298,7 @@ input, textarea, select { font: inherit; color: var(--ink); }
 .pop-when .soft { color: var(--ink-soft); font-variant-numeric: tabular-nums; }
 .pop-links { margin-top: 16px; display: flex; flex-direction: column; gap: 8px; }
 .link-row { display: flex; align-items: center; gap: 10px; }
-.link-row .li { color: var(--ink-soft); flex: none; }
+.link-row .li { color: var(--ink-soft); flex: none; width: 18px; display: flex; justify-content: center; }
 .link-row .lt { flex: 1; min-width: 0; }
 .link-row .lt .a { font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .link-row .lt .b { font-size: 11.5px; color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
