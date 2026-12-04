@@ -1,0 +1,3163 @@
+// Homeroom — a cozy week calendar for after-school online classes.
+// Build with ./build.sh (needs Xcode Command Line Tools: `xcode-select --install`). macOS 14+.
+
+import SwiftUI
+import AppKit
+import UserNotifications
+import UniformTypeIdentifiers
+
+// MARK: - App
+
+@main
+struct HomeroomApp: App {
+    @StateObject private var model = AppModel()
+    @AppStorage("showMenuBar") private var showMenuBar = true
+
+    var body: some Scene {
+        Window("Homeroom", id: "main") {
+            MainView()
+                .environmentObject(model)
+                .frame(minWidth: 900, minHeight: 580)
+        }
+        .defaultSize(width: 1280, height: 840)
+        .commands {
+            CommandGroup(replacing: .newItem) {
+                Button("New Class") { model.newClass() }.keyboardShortcut("n")
+            }
+            CommandGroup(replacing: .importExport) {
+                Button("Export Backup…") { model.exportBackup() }
+                Button("Import Backup…") { model.importBackup() }
+            }
+            CommandMenu("Go") {
+                Button("Today") { model.goToday() }.keyboardShortcut("t")
+                Button("Previous Week") { model.shiftWeek(-1) }.keyboardShortcut("[")
+                Button("Next Week") { model.shiftWeek(1) }.keyboardShortcut("]")
+            }
+            CommandGroup(after: .toolbar) {
+                Toggle("Show Exact Times", isOn: $model.exactTimes).keyboardShortcut("e", modifiers: [.command, .shift])
+                Divider()
+                Button("Taller Hours") { model.zoom(1) }.keyboardShortcut("=").disabled(!model.canZoomIn)
+                Button("Shorter Hours") { model.zoom(-1) }.keyboardShortcut("-").disabled(!model.canZoomOut)
+                Button("Default Hour Height") { model.resetZoom() }.keyboardShortcut("0")
+                Divider()
+            }
+        }
+
+        Settings {
+            SettingsView().environmentObject(model).appearance()
+                .background(HideWindowTitle())
+        }
+
+        MenuBarExtra("Homeroom", systemImage: "graduationcap", isInserted: $showMenuBar) {
+            MenuBarView().environmentObject(model).appearance()
+        }
+        .menuBarExtraStyle(.window)
+    }
+}
+
+// MARK: - Theme
+//
+// Paper and ink rather than white and black: a cream page, a slightly deeper beige sidebar,
+// warm brown text, and muted class colors that sit on the page like highlighter, not neon.
+
+extension NSColor {
+    convenience init(hex: UInt32) {
+        self.init(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
+                  blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+    }
+    func mixed(_ fraction: CGFloat, with other: NSColor) -> NSColor { blended(withFraction: fraction, of: other) ?? self }
+}
+
+extension Color {
+    init(hex: UInt32) { self.init(nsColor: NSColor(hex: hex)) }
+    init(light: UInt32, dark: UInt32) { self.init(light: NSColor(hex: light), dark: NSColor(hex: dark)) }
+    init(light: NSColor, dark: NSColor) {
+        self.init(nsColor: NSColor(name: nil) { ap in
+            ap.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
+        })
+    }
+}
+
+enum Theme {
+    private static let paperLight: UInt32 = 0xFBF8F3
+    private static let paperDark: UInt32 = 0x201D1A
+
+    static let paper = Color(light: paperLight, dark: paperDark)
+    static let sidebar = Color(light: 0xF3EEE6, dark: 0x1A1816)
+    static let todayTint = Color(light: 0xF9F2E7, dark: 0x25211D)
+    static let line = Color(light: 0xEAE3D8, dark: 0x2F2A25)
+    static let ink = Color(light: 0x3A332D, dark: 0xEAE2D7)
+    static let inkSoft = Color(light: 0x887E75, dark: 0x9E948A)
+    static let inkFaint = Color(light: 0xB8AEA3, dark: 0x675F57)
+    static let accent = Color(light: 0xBF6449, dark: 0xD9876B)
+    static let accentOnInk = Color(light: 0xF3B7A0, dark: 0xA9492F)
+
+    static let palette: [(name: String, hex: UInt32)] = [
+        ("Clay", 0xC9805F), ("Honey", 0xCB9D45), ("Sage", 0x7C9E78), ("Moss", 0x939B5A),
+        ("Lake", 0x6B90B1), ("Plum", 0x9A7BA4), ("Rose", 0xC98894), ("Stone", 0x8D8984),
+    ]
+    static func index(_ i: Int) -> Int { ((i % palette.count) + palette.count) % palette.count }
+    static func color(_ i: Int) -> Color { Color(hex: palette[index(i)].hex) }
+
+    /// The block's fill: the class color mixed into the paper, solid (no see-through layering).
+    static func fill(_ i: Int, strong: Bool = false) -> Color {
+        let c = NSColor(hex: palette[index(i)].hex)
+        return Color(light: c.mixed(strong ? 0.70 : 0.78, with: NSColor(hex: paperLight)),
+                     dark: c.mixed(strong ? 0.58 : 0.68, with: NSColor(hex: paperDark)))
+    }
+    /// Text on a block: a deeper shade of the class's own color, so blocks read as one piece.
+    static func ink(_ i: Int) -> Color {
+        let c = NSColor(hex: palette[index(i)].hex)
+        return Color(light: c.mixed(0.55, with: NSColor(hex: 0x2A231E)),
+                     dark: c.mixed(0.55, with: NSColor(hex: 0xF6EFE6)))
+    }
+
+    static let serif = Font.Design.serif
+}
+
+/// Applies the Appearance setting (Paper, Evening or the system's).
+struct AppearanceModifier: ViewModifier {
+    @AppStorage("appearance") private var appearance = "light"
+    func body(content: Content) -> some View {
+        // Set on the whole app (not per view), so every open window, popover and the menu bar switch together,
+        // including back to the Mac's own setting, which a per-view color scheme doesn't always pick up.
+        content
+            .onAppear { AppearanceModifier.apply(appearance) }
+            .onChange(of: appearance) { _, new in AppearanceModifier.apply(new) }
+    }
+    static func apply(_ value: String) {
+        NSApp.appearance = value == "light" ? NSAppearance(named: .aqua)
+            : value == "dark" ? NSAppearance(named: .darkAqua) : nil
+    }
+}
+extension View {
+    func appearance() -> some View { modifier(AppearanceModifier()) }
+}
+
+/// Small icon and text buttons: they take the accent color with a soft highlight behind them on hover,
+/// and darken a little while pressed, so it's clear what the pointer is over.
+struct HoverButtonStyle: ButtonStyle {
+    var base: Color = Theme.inkSoft
+    var hover: Color = Theme.accent
+    var padH: CGFloat = 5
+    var padV: CGFloat = 3
+    func makeBody(configuration: Configuration) -> some View {
+        HoverButtonBody(configuration: configuration, style: self)
+    }
+}
+private struct HoverButtonBody: View {
+    let configuration: ButtonStyle.Configuration
+    let style: HoverButtonStyle
+    @State private var hovering = false
+    @Environment(\.isEnabled) private var enabled
+    var body: some View {
+        let on = hovering && enabled
+        configuration.label
+            .foregroundStyle(on ? style.hover : style.base)
+            .padding(.horizontal, style.padH).padding(.vertical, style.padV)
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(style.hover.opacity(configuration.isPressed && enabled ? 0.22 : on ? 0.13 : 0)))
+            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .opacity(enabled ? 1 : 0.45)
+            .onHover { hovering = $0 }
+            .animation(.easeOut(duration: 0.12), value: on)
+    }
+}
+
+/// Regular buttons (Save, Cancel, Join…). Primary ones are filled with the accent or the class color;
+/// secondary ones are a quiet outline. On hover they brighten and rise a touch, and they press in when clicked.
+struct CozyButtonStyle: ButtonStyle {
+    enum Kind { case primary, secondary }
+    var kind: Kind = .secondary
+    var color: Color = Theme.accent
+    var small = false
+    func makeBody(configuration: Configuration) -> some View {
+        CozyButtonBody(configuration: configuration, style: self)
+    }
+}
+private struct CozyButtonBody: View {
+    let configuration: ButtonStyle.Configuration
+    let style: CozyButtonStyle
+    @State private var hovering = false
+    @Environment(\.isEnabled) private var enabled
+    var body: some View {
+        let on = hovering && enabled
+        let pressed = configuration.isPressed && enabled
+        let primary = style.kind == .primary
+        let shape = RoundedRectangle(cornerRadius: style.small ? 6 : 7, style: .continuous)
+        configuration.label
+            .font(.system(size: style.small ? 12 : 13, weight: primary ? .semibold : .medium))
+            .foregroundStyle(primary ? Color.white : (on ? style.color : Theme.ink))
+            .padding(.horizontal, style.small ? 10 : 14)
+            .padding(.vertical, style.small ? 4 : 6)
+            .background {
+                if primary {
+                    shape.fill(style.color)
+                        .overlay(shape.fill(Color.white.opacity(on && !pressed ? 0.22 : 0)))
+                        .overlay(shape.strokeBorder(Color.white.opacity(on && !pressed ? 0.35 : 0), lineWidth: 1))
+                        .overlay(shape.fill(Color.black.opacity(pressed ? 0.12 : 0)))
+                } else {
+                    shape.fill(on ? style.color.opacity(pressed ? 0.2 : 0.11) : Theme.ink.opacity(0.06))
+                        .overlay(shape.strokeBorder(on ? style.color.opacity(0.45) : Theme.line))
+                }
+            }
+            .contentShape(shape)
+            .shadow(color: .black.opacity(on && !pressed ? (primary ? 0.28 : 0.12) : 0), radius: 6, y: 3)
+            .scaleEffect(pressed ? 0.96 : on ? 1.04 : 1)
+            .opacity(enabled ? 1 : 0.45)
+            .onHover { hovering = $0 }
+            .animation(.easeOut(duration: 0.12), value: on)
+            .animation(.easeOut(duration: 0.08), value: pressed)
+    }
+}
+
+/// Hides a window's title text (the Settings page draws its own heading) so nothing sits on the title bar edge.
+struct HideWindowTitle: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView {
+        let v = NSView()
+        DispatchQueue.main.async {
+            guard let w = v.window else { return }
+            w.titleVisibility = .hidden
+            w.titlebarAppearsTransparent = true
+            // Let the page's own colors run up under the title bar, so there's no separate strip.
+            w.styleMask.insert(.fullSizeContentView)
+        }
+        return v
+    }
+    func updateNSView(_ nsView: NSView, context: Context) {}
+}
+
+struct SectionLabel: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View {
+        Text(text).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.inkSoft)
+    }
+}
+
+/// How tall an hour is, in steps the zoom buttons move through.
+let hourHeightSteps: [CGFloat] = [40, 48, 56, 68, 84, 104, 128]
+let defaultHourHeight: CGFloat = 56
+/// A short class is drawn at least this tall so its name stays readable (Exact Times adds a bracket for the real length).
+let minReadableHeight: CGFloat = 44
+let gutterWidth: CGFloat = 64
+/// Settings read straight from the defaults (changed in Settings, used on the next drag or click).
+var snapMinutes: Int {
+    let v = UserDefaults.standard.integer(forKey: "snapMinutes")
+    return [5, 10, 15, 30].contains(v) ? v : 15
+}
+var newClassMinutes: Int {
+    let v = UserDefaults.standard.integer(forKey: "newClassMinutes")
+    return v >= 15 ? v : 60
+}
+
+func snap(_ m: Int) -> Int { Int((Double(m) / Double(snapMinutes)).rounded()) * snapMinutes }
+
+// MARK: - Dates and times
+
+enum Day {
+    static let cal = Calendar.current
+    private static let fmt: DateFormatter = {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = .current
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
+    static func key(_ d: Date) -> String { fmt.string(from: d) }
+    static func date(_ k: String) -> Date { fmt.date(from: k).map { cal.startOfDay(for: $0) } ?? cal.startOfDay(for: Date()) }
+    static func weekday(_ k: String) -> Int { cal.component(.weekday, from: date(k)) }  // 1 = Sunday
+    static func add(_ k: String, _ days: Int) -> String { key(cal.date(byAdding: .day, value: days, to: date(k))!) }
+    static func at(_ k: String, minutes m: Int) -> Date {
+        cal.date(byAdding: .day, value: m / 1440,
+                 to: cal.date(bySettingHour: (m % 1440) / 60, minute: m % 60, second: 0, of: date(k))!)!
+    }
+    static var weekStartsMonday: Bool { UserDefaults.standard.bool(forKey: "weekStartsMonday") }
+    static func startOfWeek(_ d: Date) -> Date {
+        let sod = cal.startOfDay(for: d)
+        let wd = cal.component(.weekday, from: sod)
+        let back = weekStartsMonday ? (wd + 5) % 7 : wd - 1
+        return cal.date(byAdding: .day, value: -back, to: sod)!
+    }
+    static var weekdayOrder: [Int] { weekStartsMonday ? [2, 3, 4, 5, 6, 7, 1] : [1, 2, 3, 4, 5, 6, 7] }
+}
+
+func clockString(_ m: Int) -> String {
+    Calendar.current.date(bySettingHour: (m / 60) % 24, minute: m % 60, second: 0, of: Date())!
+        .formatted(date: .omitted, time: .shortened)
+}
+func rangeString(_ s: Int, _ e: Int) -> String { "\(clockString(s)) – \(clockString(e))" }
+func durationString(_ m: Int) -> String {
+    let h = m / 60, r = m % 60
+    if h == 0 { return "\(r) min" }
+    return r == 0 ? "\(h) hr" : "\(h) hr \(r) min"
+}
+func hourLabel(_ h: Int) -> String {
+    if h == 12 { return "Noon" }
+    return Calendar.current.date(bySettingHour: h, minute: 0, second: 0, of: Date())!.formatted(.dateTime.hour())
+}
+func shortDay(_ k: String) -> String { Day.date(k).formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()) }
+func joinedList(_ items: [String]) -> String {
+    guard items.count > 1 else { return items.first ?? "" }
+    return items.dropLast().joined(separator: ", ") + " & " + items.last!
+}
+func spelledCount(_ n: Int) -> String {
+    let words = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"]
+    return n < words.count ? words[n] : "\(n)"
+}
+
+// MARK: - Data
+
+struct ClassLink: Codable, Hashable, Identifiable {
+    var id = UUID()
+    var label = ""
+    var url = ""
+
+    var host: String { URL(string: url)?.host?.replacingOccurrences(of: "www.", with: "") ?? url }
+    var title: String { label.isEmpty ? host : label }
+    var isVideo: Bool { ["zoom", "meet.google", "teams", "webex", "whereby"].contains { url.lowercased().contains($0) } }
+    func open() { if let u = URL(string: url) { NSWorkspace.shared.open(u) } }
+    func copy() { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(url, forType: .string) }
+}
+
+struct ClassEvent: Codable, Hashable, Identifiable {
+    var id = UUID()
+    var name: String
+    var topic = ""
+    var colorIndex = 0
+    var date: String              // the day, or the first day of a weekly class (yyyy-MM-dd)
+    var start: Int                // minutes after midnight
+    var end: Int
+    var repeatsWeekly = false
+    var weekdays: [Int] = []      // 1 = Sunday … 7 = Saturday
+    var until: String?
+    var exceptions: [String] = [] // weekly days that were removed or moved
+    var links: [ClassLink] = []
+    var notes = ""
+    /// How long the block is drawn, when it was made taller than the class without changing its time.
+    var boxMinutes: Int?
+
+    var key: String { name.trimmingCharacters(in: .whitespaces).lowercased() }
+    var color: Color { Theme.color(colorIndex) }
+
+    func occurs(on k: String) -> Bool {
+        guard repeatsWeekly else { return date == k }
+        return k >= date && (until.map { k <= $0 } ?? true)
+            && weekdays.contains(Day.weekday(k)) && !exceptions.contains(k)
+    }
+
+    var dayNames: [String] {
+        Day.weekdayOrder.filter { weekdays.contains($0) }.map { Calendar.current.shortWeekdaySymbols[$0 - 1] }
+    }
+
+    var repeatText: String {
+        var s = "Every " + joinedList(dayNames)
+        if let u = until { s += " until " + Day.date(u).formatted(.dateTime.month(.abbreviated).day()) }
+        return s
+    }
+}
+
+struct Occurrence: Identifiable, Equatable {
+    let event: ClassEvent
+    let day: String
+    // One-off classes keep the same identity when moved, so they glide to their new place.
+    var id: String { event.repeatsWeekly ? "\(event.id.uuidString)|\(day)" : event.id.uuidString }
+    var start: Int { event.start }
+    var end: Int { event.end }
+    var startDate: Date { Day.at(day, minutes: start) }
+    var endDate: Date { Day.at(day, minutes: end) }
+}
+
+/// One block on the grid: a class, or the part of a late class that runs on past midnight.
+struct Placed: Identifiable {
+    let occ: Occurrence
+    let dayIndex: Int
+    let col: Int
+    let cols: Int
+    let top: Int          // minutes into this column's day
+    let bottom: Int
+    let continuation: Bool
+    let overlaps: Bool
+    var id: String { continuation ? occ.id + "|after-midnight" : occ.id }
+}
+
+struct OverlapRange {
+    let day: Int
+    let from: Int
+    let to: Int
+}
+
+struct WeekLayout {
+    var placed: [Placed] = []
+    var overlaps: [OverlapRange] = []
+}
+
+struct ClassSummary: Identifiable {
+    let id: String
+    let name: String
+    let colorIndex: Int
+    let schedule: String
+    let links: [ClassLink]
+}
+
+struct Draft: Identifiable {
+    let id = UUID()
+    var editingID: UUID?
+    var isSeries = false
+    var name = ""
+    var topic = ""
+    var colorIndex = 0
+    var colorTouched = false
+    var day = Date()
+    var start = 15 * 60
+    var end = 16 * 60
+    var repeats = false
+    var weekdays: Set<Int> = []
+    var hasEnd = false
+    var until = Date()
+    var links: [ClassLink] = [ClassLink()]
+    var notes = ""
+}
+
+struct Toast: Identifiable, Equatable {
+    let id = UUID()
+    let text: String
+    let undoable: Bool
+}
+
+struct ScrollRequest: Equatable {
+    let id = UUID()
+    let hour: Int
+}
+
+struct Upcoming: Identifiable {
+    let occ: Occurrence
+    var id: String { occ.id + occ.day }
+    var start: Date { occ.startDate }
+    var end: Date { occ.endDate }
+}
+
+private struct SaveFile: Codable {
+    var version = 1
+    var events: [ClassEvent]
+}
+
+enum Scope { case one, all }
+
+// MARK: - Model
+
+@MainActor
+final class AppModel: ObservableObject {
+    @Published var events: [ClassEvent] = [] {
+        didSet {
+            guard loaded else { return }
+            save(); scheduleReminders()
+            if !applyingRemote { CloudSync.shared.localChanged() }
+        }
+    }
+    @Published var hidden: Set<String> = [] {
+        didSet { UserDefaults.standard.set(Array(hidden), forKey: "hiddenClasses") }
+    }
+    @Published var weekStart: Date = Day.startOfWeek(Date())
+    @Published var focusDate = Date()
+    @Published var draft: Draft?
+    @Published var popoverID: String?
+    @Published var toast: Toast?
+    @Published var scrollRequest = ScrollRequest(hour: 14)
+    @Published var hourHeight: CGFloat = defaultHourHeight {
+        didSet { UserDefaults.standard.set(Double(hourHeight), forKey: "hourHeight") }
+    }
+    @Published var exactTimes = false {
+        didSet { UserDefaults.standard.set(exactTimes, forKey: "exactTimes") }
+    }
+    weak var undoManager: UndoManager?
+
+    private var loaded = false
+    private var applyingRemote = false
+    private var timer: Timer?
+    let fileURL: URL = {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Homeroom", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("classes.json")
+    }()
+
+    init() {
+        UserDefaults.standard.register(defaults: ["reminderMinutes": 5, "showMenuBar": true, "appearance": "light"])
+        if let data = try? Data(contentsOf: fileURL), let file = try? JSONDecoder().decode(SaveFile.self, from: data) {
+            events = file.events
+        }
+        hidden = Set(UserDefaults.standard.stringArray(forKey: "hiddenClasses") ?? [])
+        let savedHeight = UserDefaults.standard.double(forKey: "hourHeight")
+        if savedHeight > 0 { hourHeight = CGFloat(savedHeight) }
+        exactTimes = UserDefaults.standard.bool(forKey: "exactTimes")
+        loaded = true
+        Reminders.shared.setup()
+        scheduleReminders()
+        scrollRequest = ScrollRequest(hour: firstHourThisWeek())
+        // Keep reminders a few weeks ahead while the app runs.
+        timer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.scheduleReminders() }
+        }
+        CloudSync.shared.start(model: self)
+    }
+
+    /// Classes that came from your account (changed in the web version or on another Mac).
+    func applyRemote(_ remote: [ClassEvent]) {
+        guard remote != events else { return }
+        applyingRemote = true
+        withAnimation(.snappy) { events = remote }
+        applyingRemote = false
+        // Undo would otherwise step back over changes made somewhere else.
+        undoManager?.removeAllActions()
+    }
+
+    /// When this Mac last saved the classes file.
+    var savedAt: Date? {
+        (try? FileManager.default.attributesOfItem(atPath: fileURL.path))?[.modificationDate] as? Date
+    }
+
+    // MARK: Saving
+
+    private func save() {
+        do {
+            let data = try JSONEncoder().encode(SaveFile(events: events))
+            try data.write(to: fileURL, options: .atomic)
+        } catch {
+            showToast("Couldn't save your classes: \(error.localizedDescription)", undoable: false)
+        }
+    }
+
+    /// Every change goes through here, so ⌘Z (and the Undo button in the toast) can take it back.
+    func change(_ action: String, _ body: (inout [ClassEvent]) -> Void) {
+        let before = events
+        body(&events)
+        registerUndo(before: before, action: action)
+    }
+
+    private func registerUndo(before: [ClassEvent], action: String) {
+        guard let um = undoManager else { return }
+        um.registerUndo(withTarget: self) { model in
+            let current = model.events
+            withAnimation(.snappy) { model.events = before }
+            model.registerUndo(before: current, action: action)
+        }
+        um.setActionName(action)
+    }
+
+    func showToast(_ text: String, undoable: Bool = true) {
+        let t = Toast(text: text, undoable: undoable)
+        withAnimation(.snappy) { toast = t }
+        Task {
+            try? await Task.sleep(for: .seconds(5))
+            if toast?.id == t.id { withAnimation(.easeOut) { toast = nil } }
+        }
+    }
+
+    // MARK: Week navigation
+
+    var weekDays: [String] { (0..<7).map { Day.key(Day.cal.date(byAdding: .day, value: $0, to: weekStart)!) } }
+    var isCurrentWeek: Bool { weekStart == Day.startOfWeek(Date()) }
+
+    /// The month name(s) and the year, shown separately so the month can lead.
+    var weekTitle: (main: String, year: String) {
+        let end = Day.cal.date(byAdding: .day, value: 6, to: weekStart)!
+        let year = end.formatted(.dateTime.year())
+        if Day.cal.isDate(weekStart, equalTo: end, toGranularity: .month) {
+            return (weekStart.formatted(.dateTime.month(.wide)), year)
+        }
+        return ("\(weekStart.formatted(.dateTime.month(.abbreviated))) – \(end.formatted(.dateTime.month(.abbreviated)))", year)
+    }
+
+    func goToday() { jump(to: Date()) }
+    func shiftWeek(_ n: Int) {
+        popoverID = nil
+        withAnimation(.snappy) {
+            weekStart = Day.cal.date(byAdding: .day, value: 7 * n, to: weekStart)!
+            focusDate = Day.cal.date(byAdding: .day, value: 7 * n, to: focusDate)!
+        }
+    }
+    func jump(to d: Date) {
+        popoverID = nil
+        focusDate = d
+        let ws = Day.startOfWeek(d)
+        if ws != weekStart { withAnimation(.snappy) { weekStart = ws } }
+    }
+    func realignWeek() { weekStart = Day.startOfWeek(focusDate) }
+
+    /// Makes hours taller (1) or shorter (-1), one step at a time.
+    func zoom(_ direction: Int) {
+        guard direction != 0 else { return }
+        let i = hourHeightSteps.firstIndex { $0 >= hourHeight - 0.5 } ?? 2
+        let next = min(max(i + direction, 0), hourHeightSteps.count - 1)
+        withAnimation(.snappy) { hourHeight = hourHeightSteps[next] }
+    }
+    var canZoomIn: Bool { hourHeight < hourHeightSteps.last! - 0.5 }
+    var canZoomOut: Bool { hourHeight > hourHeightSteps.first! + 0.5 }
+    func resetZoom() { withAnimation(.snappy) { hourHeight = defaultHourHeight } }
+
+    func firstHourThisWeek() -> Int {
+        let starts = weekDays.flatMap { occurrences(on: $0) }.map(\.start)
+        guard let first = starts.min() else { return 13 }
+        return max(0, min(first / 60 - 1, 16))
+    }
+
+    /// Opens a class's details, switching weeks if needed.
+    func reveal(_ o: Occurrence) {
+        jump(to: Day.date(o.day))
+        scrollRequest = ScrollRequest(hour: max(0, o.start / 60 - 1))
+        Task {
+            try? await Task.sleep(for: .milliseconds(350))
+            popoverID = o.id
+        }
+    }
+
+    // MARK: Queries
+
+    func occurrences(on k: String, includeHidden: Bool = false) -> [Occurrence] {
+        events.filter { (includeHidden || !hidden.contains($0.key)) && $0.occurs(on: k) }
+            .map { Occurrence(event: $0, day: k) }
+            .sorted { $0.start < $1.start }
+    }
+
+    /// Lays out the week. A class that runs past midnight continues at the top of the next day.
+    /// Overlaps are found from the real times; side-by-side columns use the drawn size
+    /// (`minMinutes` keeps short classes tall enough to read), so blocks never cover each other.
+    func layout(for days: [String], minMinutes: Int, useBoxes: Bool) -> WeekLayout {
+        struct Piece { let occ: Occurrence; let top: Int; let bottom: Int; let cont: Bool; var visualBottom: Int }
+        var result = WeekLayout()
+        for (i, k) in days.enumerated() {
+            var pieces = occurrences(on: k).map {
+                Piece(occ: $0, top: $0.start, bottom: min($0.end, 1440), cont: false, visualBottom: 0)
+            }
+            pieces += occurrences(on: Day.add(k, -1)).filter { $0.end > 1440 }.map {
+                Piece(occ: $0, top: 0, bottom: $0.end - 1440, cont: true, visualBottom: 0)
+            }
+            for j in pieces.indices {
+                let box = useBoxes && !pieces[j].cont ? min(pieces[j].top + (pieces[j].occ.event.boxMinutes ?? 0), 1440) : 0
+                pieces[j].visualBottom = max(pieces[j].bottom, pieces[j].top + minMinutes, box)
+            }
+
+            var overlapping = Set<Int>()
+            for a in pieces.indices {
+                for b in pieces.indices where b > a {
+                    let lo = max(pieces[a].top, pieces[b].top), hi = min(pieces[a].bottom, pieces[b].bottom)
+                    if lo < hi {
+                        overlapping.insert(a); overlapping.insert(b)
+                        result.overlaps.append(OverlapRange(day: i, from: lo, to: hi))
+                    }
+                }
+            }
+
+            let order = pieces.indices.sorted {
+                (pieces[$0].top, -pieces[$0].visualBottom) < (pieces[$1].top, -pieces[$1].visualBottom)
+            }
+            var group: [Int] = []
+            var groupEnd = -1
+            func flush() {
+                var colEnds: [Int] = []
+                var assigned: [(Int, Int)] = []
+                for j in group {
+                    if let c = colEnds.firstIndex(where: { $0 <= pieces[j].top }) {
+                        colEnds[c] = pieces[j].visualBottom; assigned.append((j, c))
+                    } else {
+                        colEnds.append(pieces[j].visualBottom); assigned.append((j, colEnds.count - 1))
+                    }
+                }
+                for (j, c) in assigned {
+                    let p = pieces[j]
+                    result.placed.append(Placed(occ: p.occ, dayIndex: i, col: c, cols: colEnds.count, top: p.top,
+                                                bottom: p.bottom, continuation: p.cont, overlaps: overlapping.contains(j)))
+                }
+                group = []
+            }
+            for j in order {
+                if !group.isEmpty && pieces[j].top >= groupEnd { flush(); groupEnd = -1 }
+                group.append(j)
+                groupEnd = max(groupEnd, pieces[j].visualBottom)
+            }
+            if !group.isEmpty { flush() }
+        }
+        return result
+    }
+
+    func upcoming(from now: Date, limit: Int, days: Int = 14, includeHidden: Bool = false) -> [Upcoming] {
+        var out: [Upcoming] = []
+        let today = Day.key(now)
+        for i in -1..<days {  // from yesterday, for a late class still running past midnight
+            let k = Day.add(today, i)
+            let occs = occurrences(on: k, includeHidden: includeHidden).filter { $0.endDate > now }
+            out += occs.map { Upcoming(occ: $0) }
+            if out.count >= limit { break }
+        }
+        return Array(out.prefix(limit))
+    }
+
+    var classSummaries: [ClassSummary] {
+        var map: [String: [ClassEvent]] = [:]
+        for e in events { map[e.key, default: []].append(e) }
+        return map.keys.sorted().compactMap { k in
+            guard let list = map[k], let first = list.first else { return nil }
+            let withLinks = list.first { !$0.links.isEmpty } ?? first
+            let days = Set(list.filter(\.repeatsWeekly).flatMap(\.weekdays))
+            let names = Day.weekdayOrder.filter { days.contains($0) }.map { Calendar.current.shortWeekdaySymbols[$0 - 1] }
+            let schedule = names.isEmpty ? (list.count == 1 ? "Once" : "\(list.count) times") : names.joined(separator: " · ")
+            return ClassSummary(id: k, name: first.name, colorIndex: first.colorIndex, schedule: schedule, links: withLinks.links)
+        }
+    }
+
+    // MARK: Editing
+
+    func newClass(day: String? = nil, start: Int? = nil, end: Int? = nil) {
+        popoverID = nil
+        var d = Draft()
+        let used = Set(events.map { Theme.index($0.colorIndex) })
+        d.colorIndex = (0..<Theme.palette.count).first { !used.contains($0) } ?? events.count % Theme.palette.count
+        if let day { d.day = Day.date(day) } else {
+            let today = Day.key(Date())
+            d.day = Day.date(weekDays.contains(today) ? today : weekDays[0])
+        }
+        d.start = start ?? 15 * 60
+        d.end = end ?? (d.start + newClassMinutes)
+        d.weekdays = [Day.cal.component(.weekday, from: d.day)]
+        draft = d
+    }
+
+    func edit(_ o: Occurrence) {
+        popoverID = nil
+        let e = o.event
+        var d = Draft()
+        d.editingID = e.id
+        d.isSeries = e.repeatsWeekly
+        d.name = e.name
+        d.topic = e.topic
+        d.colorIndex = e.colorIndex
+        d.colorTouched = true
+        d.day = Day.date(e.date)
+        d.start = e.start
+        d.end = e.end
+        d.repeats = e.repeatsWeekly
+        d.weekdays = Set(e.weekdays)
+        d.hasEnd = e.until != nil
+        d.until = e.until.map(Day.date) ?? Day.cal.date(byAdding: .month, value: 3, to: d.day)!
+        d.links = e.links.isEmpty ? [ClassLink()] : e.links
+        d.notes = e.notes
+        draft = d
+    }
+
+    func save(draft d: Draft) {
+        let name = d.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let links = d.links.map { l -> ClassLink in
+            var l = l
+            l.label = l.label.trimmingCharacters(in: .whitespaces)
+            l.url = normalizedURL(l.url)
+            return l
+        }.filter { !$0.url.isEmpty }
+        let day = Day.key(d.day)
+        var e = events.first { $0.id == d.editingID } ?? ClassEvent(name: name, date: day, start: d.start, end: d.end)
+        e.name = name
+        e.topic = d.topic.trimmingCharacters(in: .whitespacesAndNewlines)
+        e.colorIndex = d.colorIndex
+        e.date = day
+        e.start = d.start
+        e.end = d.end
+        e.repeatsWeekly = d.repeats
+        e.weekdays = d.repeats ? (d.weekdays.isEmpty ? [Day.weekday(day)] : d.weekdays.sorted()) : []
+        e.until = d.repeats && d.hasEnd ? Day.key(d.until) : nil
+        e.links = links
+        e.notes = d.notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isNew = d.editingID == nil
+        withAnimation(.snappy) {
+            change(isNew ? "Add Class" : "Edit Class") { list in
+                if let i = list.firstIndex(where: { $0.id == e.id }) { list[i] = e } else { list.append(e) }
+            }
+        }
+        hidden.remove(e.key)
+        draft = nil
+        if !weekDays.contains(day) && !(e.repeatsWeekly && day < weekDays[0]) { jump(to: d.day) }
+        showToast(isNew ? "Added \(name)" : "Saved \(name)")
+    }
+
+    func move(_ o: Occurrence, to day: String, start: Int, end: Int, scope: Scope, resized: Bool) {
+        let verb = resized ? "Change Time" : "Move Class"
+        change(verb) { list in
+            guard let i = list.firstIndex(where: { $0.id == o.event.id }) else { return }
+            if !list[i].repeatsWeekly {
+                list[i].date = day; list[i].start = start; list[i].end = end
+            } else if scope == .one {
+                list[i].exceptions.append(o.day)
+                var copy = list[i]
+                copy.id = UUID()
+                copy.repeatsWeekly = false
+                copy.weekdays = []
+                copy.until = nil
+                copy.exceptions = []
+                copy.date = day; copy.start = start; copy.end = end
+                list.append(copy)
+            } else {
+                let oldWD = Day.weekday(o.day), newWD = Day.weekday(day)
+                if oldWD != newWD {
+                    var wds = Set(list[i].weekdays)
+                    wds.remove(oldWD); wds.insert(newWD)
+                    list[i].weekdays = wds.sorted()
+                    if day < list[i].date { list[i].date = day }
+                }
+                list[i].start = start; list[i].end = end
+            }
+        }
+        let what = o.event.repeatsWeekly ? (scope == .one ? " on \(shortDay(day))" : " every week") : ""
+        showToast(resized ? "\(o.event.name)\(what) now runs \(rangeString(start, end))"
+                          : "Moved \(o.event.name)\(what)")
+    }
+
+    /// Draws a class's block taller (or back to its real length) without changing its time. Applies to every week.
+    func setBox(_ o: Occurrence, minutes: Int) {
+        let real = o.end - o.start
+        let box: Int? = minutes > real ? minutes : nil
+        guard box != o.event.boxMinutes else { return }
+        change("Resize Block") { list in
+            if let i = list.firstIndex(where: { $0.id == o.event.id }) { list[i].boxMinutes = box }
+        }
+        showToast(box == nil ? "\(o.event.name)'s block is back to its real length"
+                             : "Made \(o.event.name)'s block taller. Still \(rangeString(o.start, o.end))")
+    }
+
+    var hasCustomBoxes: Bool { events.contains { $0.boxMinutes != nil } }
+    func resetBoxes() {
+        guard hasCustomBoxes else { return }
+        withAnimation(.snappy) {
+            change("Reset Block Sizes") { list in for i in list.indices { list[i].boxMinutes = nil } }
+        }
+        showToast("All blocks are back to their real length")
+    }
+
+    func delete(_ o: Occurrence, scope: Scope) {
+        popoverID = nil
+        withAnimation(.snappy) {
+            change("Delete Class") { list in
+                if o.event.repeatsWeekly && scope == .one {
+                    if let i = list.firstIndex(where: { $0.id == o.event.id }) { list[i].exceptions.append(o.day) }
+                } else {
+                    list.removeAll { $0.id == o.event.id }
+                }
+            }
+        }
+        showToast(o.event.repeatsWeekly && scope == .one ? "Skipped \(o.event.name) on \(shortDay(o.day))"
+                                                         : "Deleted \(o.event.name)")
+    }
+
+    func deleteEvent(id: UUID) {
+        guard let e = events.first(where: { $0.id == id }) else { draft = nil; return }
+        draft = nil
+        withAnimation(.snappy) { change("Delete Class") { $0.removeAll { $0.id == id } } }
+        showToast("Deleted \(e.name)")
+    }
+
+    func setColor(forClass key: String, to index: Int) {
+        change("Change Color") { list in
+            for i in list.indices where list[i].key == key { list[i].colorIndex = index }
+        }
+    }
+
+    func toggleHidden(_ key: String) {
+        withAnimation(.snappy) { if hidden.contains(key) { hidden.remove(key) } else { hidden.insert(key) } }
+    }
+
+    // MARK: Backup
+
+    func exportBackup() {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "Homeroom Backup \(Day.key(Date())).json"
+        panel.allowedContentTypes = [.json]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let enc = JSONEncoder()
+            enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+            try enc.encode(SaveFile(events: events)).write(to: url, options: .atomic)
+            showToast("Exported \(events.count) classes", undoable: false)
+        } catch {
+            showToast("Couldn't export: \(error.localizedDescription)", undoable: false)
+        }
+    }
+
+    func importBackup() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard let data = try? Data(contentsOf: url),
+              let file = try? JSONDecoder().decode(SaveFile.self, from: data) else {
+            showToast("That file isn't a Homeroom backup.", undoable: false)
+            return
+        }
+        withAnimation(.snappy) { change("Import Backup") { $0 = file.events } }
+        showToast("Imported \(file.events.count) classes")
+    }
+
+    // MARK: Reminders
+
+    func scheduleReminders() {
+        let lead = UserDefaults.standard.integer(forKey: "reminderMinutes")
+        let items = upcoming(from: Date(), limit: 50, days: 21, includeHidden: true)
+            .filter { $0.start > Date() }
+            .map { ReminderItem(id: $0.id, name: $0.occ.event.name, topic: $0.occ.event.topic, start: $0.start,
+                                time: rangeString($0.occ.start, $0.occ.end), url: $0.occ.event.links.first?.url) }
+        Reminders.shared.reschedule(items, lead: lead)
+    }
+}
+
+func normalizedURL(_ raw: String) -> String {
+    let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !s.isEmpty else { return "" }
+    if s.contains("://") || s.hasPrefix("mailto:") || s.hasPrefix("tel:") { return s }
+    return "https://" + s
+}
+
+// MARK: - Reminders (notifications)
+
+struct ReminderItem: Sendable {
+    let id: String
+    let name: String
+    let topic: String
+    let start: Date
+    let time: String
+    let url: String?
+}
+
+final class Reminders: NSObject, UNUserNotificationCenterDelegate, @unchecked Sendable {
+    static let shared = Reminders()
+    private var asked = false
+
+    func setup() {
+        let c = UNUserNotificationCenter.current()
+        c.delegate = self
+        let join = UNNotificationAction(identifier: "JOIN", title: "Join Class", options: [.foreground])
+        c.setNotificationCategories([
+            UNNotificationCategory(identifier: "CLASS_LINK", actions: [join], intentIdentifiers: []),
+            UNNotificationCategory(identifier: "CLASS", actions: [], intentIdentifiers: []),
+        ])
+    }
+
+    func reschedule(_ items: [ReminderItem], lead: Int) {
+        let c = UNUserNotificationCenter.current()
+        c.removeAllPendingNotificationRequests()
+        guard lead > 0, !items.isEmpty else { return }
+        if !asked {
+            asked = true
+            c.requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        }
+        let cal = Calendar.current
+        for item in items {
+            let fire = item.start.addingTimeInterval(TimeInterval(-lead * 60))
+            guard fire > Date() else { continue }
+            let content = UNMutableNotificationContent()
+            content.title = "\(item.name) starts in \(lead) min"
+            var body = item.time
+            if !item.topic.isEmpty { body = "\(item.topic) · \(body)" }
+            if item.url != nil { body += "\nClick to join." }
+            content.body = body
+            content.sound = .default
+            content.categoryIdentifier = item.url == nil ? "CLASS" : "CLASS_LINK"
+            if let u = item.url { content.userInfo = ["url": u] }
+            let comps = cal.dateComponents([.year, .month, .day, .hour, .minute], from: fire)
+            let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
+            c.add(UNNotificationRequest(identifier: item.id, content: content, trigger: trigger))
+        }
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                withCompletionHandler done: @escaping () -> Void) {
+        if response.actionIdentifier != UNNotificationDismissActionIdentifier,
+           let s = response.notification.request.content.userInfo["url"] as? String, let u = URL(string: s) {
+            DispatchQueue.main.async { NSWorkspace.shared.open(u) }
+        }
+        done()
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) {
+        done([.banner, .sound])
+    }
+}
+
+// MARK: - Main window
+
+struct MainView: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.undoManager) private var undoManager
+
+    var body: some View {
+        NavigationSplitView {
+            SidebarView()
+                .navigationSplitViewColumnWidth(min: 240, ideal: 268, max: 320)
+        } detail: {
+            WeekView()
+                .navigationTitle("")
+                .toolbar {
+                    ToolbarItemGroup(placement: .primaryAction) {
+                        Button("Today") { model.goToday() }
+                            .disabled(model.isCurrentWeek)
+                            .help("Go to this week (⌘T)")
+                        ControlGroup {
+                            Button { model.shiftWeek(-1) } label: { Label("Previous Week", systemImage: "chevron.left") }
+                                .help("Previous week (⌘[)")
+                            Button { model.shiftWeek(1) } label: { Label("Next Week", systemImage: "chevron.right") }
+                                .help("Next week (⌘])")
+                        }
+                        ControlGroup {
+                            Button { model.zoom(-1) } label: { Label("Shorter Hours", systemImage: "rectangle.compress.vertical") }
+                                .disabled(!model.canZoomOut)
+                                .help("Shorter hours, see more of the day (⌘−)")
+                            Button { model.zoom(1) } label: { Label("Taller Hours", systemImage: "rectangle.expand.vertical") }
+                                .disabled(!model.canZoomIn)
+                                .help("Taller hours, roomier classes (⌘=)")
+                        }
+                        Toggle(isOn: $model.exactTimes) { Label("Exact Times", systemImage: "ruler") }
+                            .toggleStyle(.button)
+                            .help("Show each class's exact times with a bracket and mark overlaps (⇧⌘E)")
+                        Button { model.newClass() } label: { Label("New Class", systemImage: "plus") }
+                            .help("New class (⌘N)")
+                    }
+                }
+                .toolbarBackground(Theme.paper, for: .windowToolbar)
+                .overlay(alignment: .bottom) { ToastView() }
+        }
+        // The editor floats over the calendar; clicking anywhere outside it saves and closes it.
+        .overlay {
+            if let d = model.draft {
+                EditorSheet(draft: d).id(d.id).environmentObject(model)
+            }
+        }
+        .animation(.snappy(duration: 0.22), value: model.draft?.id)
+        .tint(Theme.accent)
+        .appearance()
+        .onAppear { model.undoManager = undoManager }
+        .onChange(of: undoManager) { _, um in model.undoManager = um }
+    }
+}
+
+struct ToastView: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.undoManager) private var undoManager
+
+    var body: some View {
+        ZStack {
+            if let t = model.toast {
+                HStack(spacing: 16) {
+                    Text(t.text).lineLimit(2)
+                    if t.undoable {
+                        Button("Undo") {
+                            undoManager?.undo()
+                            withAnimation { model.toast = nil }
+                        }
+                        .buttonStyle(HoverButtonStyle(base: Theme.accentOnInk, hover: Theme.paper, padH: 7))
+                        .fontWeight(.semibold)
+                    }
+                }
+                .font(.system(size: 13))
+                .foregroundStyle(Theme.paper)
+                .padding(.horizontal, 16).padding(.vertical, 10)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.ink))
+                .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
+                .id(t.id)
+                .transition(.offset(y: 12).combined(with: .opacity))
+            }
+        }
+        .padding(.bottom, 22)
+    }
+}
+
+// MARK: - Week grid
+
+struct DragState {
+    enum Kind { case move, resize }
+    let occ: Occurrence
+    let kind: Kind
+    var translation: CGSize
+    var location: CGPoint
+}
+
+struct PendingChange: Identifiable {
+    let id = UUID()
+    let occ: Occurrence
+    let day: String
+    let start: Int
+    let end: Int
+    let resized: Bool
+}
+
+struct Selection {
+    let dayIndex: Int
+    var start: Int
+    var end: Int
+    var dragged: Bool
+}
+
+struct WeekView: View {
+    @EnvironmentObject var model: AppModel
+    @State private var drag: DragState?
+    @AppStorage("resizeChangesTime") private var resizeChangesTime = true
+    @AppStorage("dimPast") private var dimPast = true
+    @State private var pending: PendingChange?
+    @State private var selection: Selection?
+    @State private var deleting: Occurrence?
+
+    private var hourHeight: CGFloat { model.hourHeight }
+    /// The shortest a block may be drawn, in minutes, at the current zoom.
+    private var minMinutes: Int { Int((minReadableHeight / hourHeight * 60).rounded(.up)) }
+
+    var body: some View {
+        let days = model.weekDays
+        let lay = model.layout(for: days, minMinutes: minMinutes, useBoxes: true)
+        let placed = lay.placed
+        VStack(spacing: 0) {
+            let t = model.weekTitle
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(t.main).font(.system(size: 27, weight: .semibold, design: Theme.serif))
+                    .foregroundStyle(Theme.ink)
+                Text(t.year).font(.system(size: 27, weight: .regular, design: Theme.serif))
+                    .foregroundStyle(Theme.inkSoft)
+                Spacer(minLength: 16)
+                if model.exactTimes && !placed.isEmpty {
+                    let n = lay.overlaps.count
+                    HStack(spacing: 6) {
+                        Image(systemName: n == 0 ? "checkmark" : "exclamationmark.triangle")
+                        Text(n == 0 ? "Exact times · no overlaps this week"
+                                    : "Exact times · \(spelledCount(n).lowercased()) \(n == 1 ? "overlap" : "overlaps") this week")
+                    }
+                    .font(.system(size: 13, weight: n == 0 ? .regular : .medium))
+                    .foregroundStyle(n == 0 ? Theme.inkSoft : Theme.accent)
+                    .padding(.trailing, 22)
+                    .transition(.opacity)
+                } else if placed.isEmpty {
+                    // An empty week gets a quiet line up here, never a box over the calendar.
+                    HStack(spacing: 7) {
+                        Image(systemName: "cup.and.saucer")
+                        Text(model.events.isEmpty ? "Your week is wide open. Click any time to add a class."
+                                                  : "A quiet week. Click any time to add a class.")
+                    }
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.inkSoft)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .padding(.trailing, 22)
+                    .transition(.opacity)
+                }
+            }
+            .padding(.leading, gutterWidth + 10)
+            .padding(.bottom, 14)
+            .contentTransition(.numericText())
+            .animation(.snappy, value: t.main)
+            DayHeader(days: days)
+            ScrollViewReader { proxy in
+                ScrollView(.vertical) {
+                    HStack(alignment: .top, spacing: 0) {
+                        TimeGutter(days: days, hourHeight: hourHeight)
+                        GeometryReader { geo in
+                            grid(days: days, lay: lay, colW: geo.size.width / 7)
+                        }
+                        .frame(height: hourHeight * 24)
+                    }
+                    .padding(.top, 12)
+                    .padding(.bottom, 80)
+                }
+                // Pinch on the trackpad to make hours taller or shorter.
+                .simultaneousGesture(MagnifyGesture().onEnded { v in
+                    model.zoom(v.magnification > 1.08 ? 1 : v.magnification < 0.92 ? -1 : 0)
+                })
+                .onAppear { proxy.scrollTo(model.scrollRequest.hour, anchor: .top) }
+                .onChange(of: model.scrollRequest) { _, r in
+                    withAnimation(.snappy) { proxy.scrollTo(r.hour, anchor: .top) }
+                }
+            }
+        }
+        .background(Theme.paper)
+        .onChange(of: model.draft == nil) { _, closed in if closed { withAnimation(.easeOut(duration: 0.15)) { selection = nil } } }
+        .confirmationDialog(pending?.resized == true ? "Change the time of this weekly class?" : "Move this weekly class?",
+                            isPresented: Binding(get: { pending != nil },
+                                                 set: { if !$0 { withAnimation(.snappy) { pending = nil } } }),
+                            titleVisibility: .visible, presenting: pending) { pc in
+            Button("Only on \(shortDay(pc.occ.day))") { apply(pc, .one) }
+            Button("Every week") { apply(pc, .all) }
+            Button("Cancel", role: .cancel) {}
+        } message: { pc in
+            Text("\(pc.occ.event.name) meets every \(joinedList(pc.occ.event.dayNames)).")
+        }
+        .background {
+            Color.clear.confirmationDialog("Delete \(deleting?.event.name ?? "class")?",
+                                           isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                                           titleVisibility: .visible, presenting: deleting) { o in
+                Button("Only on \(shortDay(o.day))", role: .destructive) { model.delete(o, scope: .one) }
+                Button("Every week", role: .destructive) { model.delete(o, scope: .all) }
+                Button("Cancel", role: .cancel) {}
+            } message: { _ in Text("You can undo this with ⌘Z.") }
+        }
+    }
+
+    private func apply(_ pc: PendingChange, _ scope: Scope) {
+        withAnimation(.snappy(duration: 0.25)) {
+            model.move(pc.occ, to: pc.day, start: pc.start, end: pc.end, scope: scope, resized: pc.resized)
+            pending = nil
+        }
+    }
+
+    // MARK: Grid layers
+
+    private func grid(days: [String], lay: WeekLayout, colW: CGFloat) -> some View {
+        ZStack(alignment: .topLeading) {
+            GridBackground(days: days, hourHeight: hourHeight, quarterHours: model.exactTimes)
+                .contentShape(Rectangle())
+                .gesture(createGesture(days: days, colW: colW))
+            if let s = selection { selectionView(s, colW: colW) }
+            ForEach(lay.placed) { p in eventView(p, days: days, colW: colW) }
+            if model.exactTimes { overlapMarks(lay.overlaps, colW: colW) }
+            ghost(days: days, colW: colW)
+            NowLine(days: days, colW: colW, hourHeight: hourHeight).allowsHitTesting(false).zIndex(95)
+        }
+        // Lets the landing spot fade and grow in when a drag starts, and fade out on drop.
+        .animation(.snappy(duration: 0.22), value: drag?.kind == .move)
+        .coordinateSpace(name: "grid")
+    }
+
+    /// In Exact Times, a brick-colored bar in the column's right margin spans each overlapping stretch.
+    private func overlapMarks(_ ranges: [OverlapRange], colW: CGFloat) -> some View {
+        ForEach(Array(ranges.enumerated()), id: \.offset) { _, r in
+            let y = CGFloat(r.from) / 60 * hourHeight
+            let h = max(CGFloat(r.to - r.from) / 60 * hourHeight, 4)
+            Capsule()
+                .fill(Theme.accent)
+                .frame(width: 4, height: h)
+                .position(x: CGFloat(r.day) * colW + colW - 5, y: y + h / 2)
+                .allowsHitTesting(false)
+                .zIndex(80)
+                .accessibilityLabel("Overlap, \(rangeString(r.from, r.to))")
+        }
+    }
+
+    private func minutes(atY y: CGFloat) -> Int { Int(y / hourHeight * 60) }
+
+    private func createGesture(days: [String], colW: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .named("grid"))
+            .onChanged { v in
+                if selection == nil { model.popoverID = nil }
+                let idx = min(max(Int(v.startLocation.x / colW), 0), 6)
+                let anchor = min(max(minutes(atY: v.startLocation.y) / snapMinutes * snapMinutes, 0), 1440 - snapMinutes)
+                let cur = min(max(snap(minutes(atY: v.location.y)), 0), 1440)
+                let dragged = selection?.dragged == true || abs(v.translation.height) > 5
+                var s = Selection(dayIndex: idx, start: anchor, end: anchor + snapMinutes, dragged: dragged)
+                if dragged {
+                    if cur > anchor { s.end = max(cur, anchor + snapMinutes) } else { s.start = cur; s.end = anchor + snapMinutes }
+                }
+                withAnimation(.snappy(duration: 0.12)) { selection = s }
+            }
+            .onEnded { v in
+                guard var s = selection else { return }
+                if !s.dragged {
+                    let st = min(max(minutes(atY: v.startLocation.y) / 30 * 30, 0), 1380)
+                    s.start = st; s.end = st + newClassMinutes
+                    withAnimation(.snappy(duration: 0.15)) { selection = s }
+                }
+                model.newClass(day: days[s.dayIndex], start: s.start, end: s.end)
+            }
+    }
+
+    private func selectionView(_ s: Selection, colW: CGFloat) -> some View {
+        let y = CGFloat(s.start) / 60 * hourHeight
+        let h = max(CGFloat(s.end - s.start) / 60 * hourHeight - 2, 16)
+        return RoundedRectangle(cornerRadius: 6, style: .continuous)
+            .fill(Theme.accent.opacity(0.12))
+            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Theme.accent.opacity(0.45), lineWidth: 1))
+            .overlay(alignment: .topLeading) {
+                Text(rangeString(s.start, s.end))
+                    .font(.system(size: 11, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.accent)
+                    .padding(.horizontal, 8).padding(.vertical, 4)
+            }
+            .frame(width: colW - 6, height: h)
+            .position(x: CGFloat(s.dayIndex) * colW + colW / 2, y: y + h / 2)
+            .allowsHitTesting(false)
+    }
+
+    private func eventView(_ p: Placed, days: [String], colW: CGFloat) -> some View {
+        let o = p.occ
+        let exact = model.exactTimes
+        // The after-midnight part of a late class can be clicked, but is moved with the class itself.
+        let isDragged = drag?.occ.id == o.id && !p.continuation
+        var dayIdx = p.dayIndex, start = p.top, end = p.bottom, col = p.col, cols = p.cols
+        var shownEnd = o.end
+        var shownStart = p.continuation ? o.start : p.top
+        var lifted = false
+        var offset = CGSize.zero
+        let boxResizing = isDragged && drag?.kind == .resize && !resizeChangesTime
+        if let d = drag, isDragged {
+            if d.kind == .resize {
+                if resizeChangesTime {
+                    shownEnd = resizeEnd(o, d.translation); end = min(shownEnd, 1440)
+                } else {
+                    end = boxResizeEnd(o, d.translation)
+                }
+            } else {
+                lifted = true; offset = d.translation
+                // The card being carried reads the time it will land on, same as the tag.
+                let t = moveTarget(o, d, days: days, colW: colW)
+                shownStart = t.start; shownEnd = t.end
+            }
+        } else if let pc = pending, pc.occ.id == o.id, !p.continuation, let i = days.firstIndex(of: pc.day) {
+            dayIdx = i; start = pc.start; end = min(pc.end, 1440); shownEnd = pc.end; col = 0; cols = 1
+        }
+        // The class's real time span (what the Exact Times bracket shows), before any taller block.
+        let timeEnd = boxResizing ? min(o.end, 1440) : end
+        // A block may be drawn taller than its class (see Settings › Moving & resizing).
+        if !boxResizing && !p.continuation, let box = o.event.boxMinutes { end = max(end, min(start + box, 1440)) }
+        // Exact Times keeps a margin on the right of each day for the overlap marks, and room on the
+        // left of each block for its bracket.
+        let usable = exact ? colW - 10 : colW
+        let w = usable / CGFloat(cols)
+        let bracketRoom: CGFloat = exact ? 7 : 0
+        let x = CGFloat(dayIdx) * colW + CGFloat(col) * w + bracketRoom
+        let y = CGFloat(start) / 60 * hourHeight
+        let realH = CGFloat(end - start) / 60 * hourHeight - 2
+        let h = max(realH, minReadableHeight - 2)
+        let bracketH = max(CGFloat(timeEnd - start) / 60 * hourHeight - 1, 3)
+        let cardW = max(w - 6 - bracketRoom, 12)
+        let selected = model.popoverID == p.id
+        if pending?.occ.id == o.id && !p.continuation { shownStart = start }
+        return EventCard(occ: o, start: shownStart, end: shownEnd, height: h,
+                         lifted: lifted, selected: selected, past: dimPast && o.endDate < Date() && !isDragged,
+                         continuation: p.continuation, overlapMark: exact && p.overlaps)
+            .frame(width: cardW, height: h)
+            .overlay(alignment: .topLeading) {
+                // Exact Times: a bracket in the class's color, from its exact start to its exact end.
+                if exact && !lifted {
+                    TimeBracket(openTop: p.continuation, openBottom: !p.continuation && o.end > 1440)
+                        .stroke(Theme.color(o.event.colorIndex),
+                                style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                        .frame(width: 5, height: bracketH)
+                        .offset(x: -bracketRoom, y: 0)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            .overlay(alignment: .bottom) {
+                if !p.continuation && o.end <= 1440 { resizeHandle(o) }
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .onTapGesture { model.popoverID = selected ? nil : p.id }
+            .accessibilityAction { model.popoverID = p.id }
+            .gesture(moveGesture(o, days: days, colW: colW), including: p.continuation ? .subviews : .all)
+            .popover(isPresented: popoverBinding(p.id), arrowEdge: .trailing) {
+                EventDetail(occ: o,
+                            onEdit: { model.edit(o) },
+                            onDelete: {
+                                model.popoverID = nil
+                                if o.event.repeatsWeekly { deleting = o } else { model.delete(o, scope: .all) }
+                            })
+                    .appearance()
+            }
+            .onHover { inside in (inside ? NSCursor.openHand : NSCursor.arrow).set() }
+            .position(x: x + cardW / 2 + 2 + offset.width, y: y + h / 2 + offset.height)
+            .zIndex(lifted || isDragged ? 100 : (selected ? 50 : 1 + Double(start) / 2000))
+            .help("\(o.event.name), \(rangeString(o.start, o.end))")
+            .transition(.opacity.combined(with: .scale(scale: 0.97)))
+    }
+
+    private func popoverBinding(_ id: String) -> Binding<Bool> {
+        Binding(get: { model.popoverID == id && drag == nil && pending == nil },
+                set: { if !$0 && model.popoverID == id { model.popoverID = nil } })
+    }
+
+    private func resizeEnd(_ o: Occurrence, _ t: CGSize) -> Int {
+        min(max(snap(o.end + Int((t.height / hourHeight * 60).rounded())), o.start + snapMinutes), 1440)
+    }
+
+    /// Where the bottom of the block lands when resizing changes only the block, not the class time.
+    /// It starts from the block as drawn (at least readable height) and can't go shorter than the class.
+    private func boxResizeEnd(_ o: Occurrence, _ t: CGSize) -> Int {
+        let drawn = max(o.end - o.start, o.event.boxMinutes ?? 0, minMinutes)
+        let raw = o.start + drawn + Int((t.height / hourHeight * 60).rounded())
+        return min(max(snap(raw), o.end), 1440)
+    }
+
+    private func moveTarget(_ o: Occurrence, _ d: DragState, days: [String], colW: CGFloat) -> (day: String, start: Int, end: Int) {
+        let idx = min(max(Int(floor(d.location.x / colW)), 0), 6)
+        let dur = o.end - o.start
+        // A class that already runs past midnight may be dropped late; others stay within the day.
+        let latest = o.end > 1440 ? 1440 - snapMinutes : 1440 - dur
+        let s = min(max(snap(o.start + Int((d.translation.height / hourHeight * 60).rounded())), 0), latest)
+        return (days[idx], s, s + dur)
+    }
+
+    private func moveGesture(_ o: Occurrence, days: [String], colW: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 3, coordinateSpace: .named("grid"))
+            .onChanged { v in
+                if drag == nil { model.popoverID = nil }
+                NSCursor.closedHand.set()
+                drag = DragState(occ: o, kind: .move, translation: v.translation, location: v.location)
+            }
+            .onEnded { v in
+                let t = moveTarget(o, DragState(occ: o, kind: .move, translation: v.translation, location: v.location),
+                                   days: days, colW: colW)
+                finish(o, day: t.day, start: t.start, end: t.end, resized: false)
+            }
+    }
+
+    private func resizeHandle(_ o: Occurrence) -> some View {
+        Color.clear
+            .frame(height: 9)
+            .contentShape(Rectangle())
+            .onHover { inside in (inside ? NSCursor.resizeUpDown : NSCursor.openHand).set() }
+            .gesture(
+                DragGesture(minimumDistance: 1, coordinateSpace: .named("grid"))
+                    .onChanged { v in
+                        if drag == nil { model.popoverID = nil }
+                        NSCursor.resizeUpDown.set()
+                        drag = DragState(occ: o, kind: .resize, translation: v.translation, location: v.location)
+                    }
+                    .onEnded { v in
+                        if resizeChangesTime {
+                            finish(o, day: o.day, start: o.start, end: resizeEnd(o, v.translation), resized: true)
+                        } else {
+                            NSCursor.openHand.set()
+                            let moved = abs(v.translation.height) >= hourHeight / 8
+                            withAnimation(.snappy(duration: 0.25)) {
+                                if moved { model.setBox(o, minutes: boxResizeEnd(o, v.translation) - o.start) }
+                                drag = nil
+                            }
+                        }
+                    }
+            )
+    }
+
+    private func finish(_ o: Occurrence, day: String, start: Int, end: Int, resized: Bool) {
+        NSCursor.openHand.set()
+        if day == o.day && start == o.start && end == o.end {
+            withAnimation(.snappy(duration: 0.25)) { drag = nil }
+            return
+        }
+        if o.event.repeatsWeekly {
+            // Hold the class where it was dropped until "this one or every week" is answered.
+            pending = PendingChange(occ: o, day: day, start: start, end: end, resized: resized)
+            withAnimation(.snappy(duration: 0.25)) { drag = nil }
+            return
+        }
+        withAnimation(.snappy(duration: 0.28)) {
+            model.move(o, to: day, start: start, end: end, scope: .all, resized: resized)
+            drag = nil
+        }
+    }
+
+    /// Where a class being moved will land. The lifted card turns see-through while dragging, so this outline
+    /// and its time tag show through it; the tag sits above everything so the new time is always readable.
+    @ViewBuilder
+    private func ghost(days: [String], colW: CGFloat) -> some View {
+        if let d = drag, d.kind == .move {
+            let t = moveTarget(d.occ, d, days: days, colW: colW)
+            if let i = days.firstIndex(of: t.day) {
+                let ci = d.occ.event.colorIndex
+                let y = CGFloat(t.start) / 60 * hourHeight
+                let h = max(CGFloat(min(t.end, 1440) - t.start) / 60 * hourHeight - 2, minReadableHeight - 2)
+                let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+                let x = CGFloat(i) * colW + colW / 2
+                let snap = Animation.snappy(duration: 0.14)
+
+                // The landing spot: a soft fill under the card…
+                shape.fill(Theme.fill(ci, strong: true).opacity(0.7))
+                    .frame(width: colW - 6, height: h)
+                    .position(x: x, y: y + h / 2)
+                    .animation(snap, value: t.start).animation(snap, value: i)
+                    .transition(.opacity.combined(with: .scale(scale: 0.94)))
+                    .allowsHitTesting(false)
+                    .zIndex(90)
+                // …and its dashed outline drawn over the see-through card.
+                shape.strokeBorder(Theme.color(ci), style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
+                    .frame(width: colW - 6, height: h)
+                    .position(x: x, y: y + h / 2)
+                    .animation(snap, value: t.start).animation(snap, value: i)
+                    .transition(.opacity.combined(with: .scale(scale: 0.94)))
+                    .allowsHitTesting(false)
+                    .zIndex(105)
+                // The new day and time, in a tag just above the landing spot (below it near the top of the day).
+                let tagAbove = y > 28
+                let lastCol = i == days.count - 1
+                ghostTag(day: t.day == d.occ.day ? nil : t.day, start: t.start, end: t.end, ci: ci)
+                    .frame(width: colW - 6, height: 22, alignment: lastCol ? .trailing : .leading)
+                    .position(x: x, y: tagAbove ? y - 14 : y + h + 14)
+                    .animation(snap, value: t.start).animation(snap, value: i)
+                    .transition(.opacity.combined(with: .offset(y: tagAbove ? 6 : -6)))
+                    .allowsHitTesting(false)
+                    .zIndex(110)
+            }
+        }
+    }
+
+    private func ghostTag(day: String?, start: Int, end: Int, ci: Int) -> some View {
+        HStack(spacing: 5) {
+            Circle().fill(Theme.color(ci)).frame(width: 6, height: 6)
+            if let day {
+                Text(Day.date(day).formatted(.dateTime.weekday(.abbreviated))).fontWeight(.semibold)
+            }
+            Text(rangeString(start, end)).monospacedDigit()
+            Text(durationString(end - start)).foregroundStyle(Theme.inkSoft)
+        }
+        .font(.system(size: 11.5, weight: .medium))
+        .foregroundStyle(Theme.ink)
+        .lineLimit(1)
+        .fixedSize()
+        .padding(.horizontal, 8).padding(.vertical, 3)
+        .background(Theme.paper, in: Capsule())
+        .overlay(Capsule().strokeBorder(Theme.color(ci).opacity(0.6), lineWidth: 1))
+        .shadow(color: .black.opacity(0.10), radius: 4, y: 2)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+struct DayHeader: View {
+    let days: [String]
+
+    var body: some View {
+        let today = Day.key(Date())
+        HStack(spacing: 0) {
+            Color.clear.frame(width: gutterWidth, height: 1)
+            ForEach(days, id: \.self) { k in
+                let d = Day.date(k)
+                let isToday = k == today
+                let isPast = k < today
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(d.formatted(.dateTime.weekday(.abbreviated)))
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(isToday ? Theme.accent : Theme.inkSoft)
+                    Text(d.formatted(.dateTime.day()))
+                        .font(.system(size: 19, weight: isToday ? .semibold : .regular))
+                        .monospacedDigit()
+                        .foregroundStyle(isToday ? Theme.accent : (isPast ? Theme.inkSoft : Theme.ink))
+                }
+                .padding(.leading, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 6).padding(.bottom, 10)
+                .overlay(alignment: .bottom) {
+                    if isToday {
+                        UnevenRoundedRectangle(topLeadingRadius: 2, topTrailingRadius: 2)
+                            .fill(Theme.accent)
+                            .frame(height: 2.5)
+                            .padding(.horizontal, 6)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(d.formatted(date: .complete, time: .omitted) + (isToday ? ", today" : ""))
+            }
+        }
+        .background(Theme.paper)
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
+    }
+}
+
+struct TimeGutter: View {
+    let days: [String]
+    let hourHeight: CGFloat
+
+    var body: some View {
+        TimelineView(.everyMinute) { ctx in
+            let showsNow = days.contains(Day.key(ctx.date))
+            let c = Calendar.current.dateComponents([.hour, .minute], from: ctx.date)
+            let nowMin = (c.hour ?? 0) * 60 + (c.minute ?? 0)
+            gutter(now: ctx.date, nowMin: showsNow ? nowMin : nil)
+        }
+        .frame(width: gutterWidth)
+    }
+
+    private func gutter(now: Date, nowMin: Int?) -> some View {
+        ZStack(alignment: .topTrailing) {
+            VStack(spacing: 0) {
+                ForEach(0..<24, id: \.self) { h in
+                    ZStack(alignment: .topTrailing) {
+                        Color.clear
+                        // An hour label steps aside when the current time is written right on top of it.
+                        if h > 0 && !(nowMin.map { abs($0 - h * 60) < 16 } ?? false) {
+                            Text(hourLabel(h))
+                                .font(.system(size: 10.5, weight: h == 12 ? .semibold : .regular))
+                                .monospacedDigit()
+                                .foregroundStyle(Theme.inkSoft)
+                                .offset(y: -7)
+                                .padding(.trailing, 10)
+                        }
+                    }
+                    .frame(width: gutterWidth, height: hourHeight)
+                    .id(h)
+                }
+            }
+            // The current time, written where the hours are, so "now" is easy to find.
+            if let m = nowMin {
+                Text(now.formatted(date: .omitted, time: .shortened))
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.accent)
+                    .padding(.trailing, 10)
+                    .offset(y: CGFloat(m) / 60 * hourHeight - 7)
+            }
+        }
+    }
+}
+
+struct GridBackground: View {
+    let days: [String]
+    let hourHeight: CGFloat
+    /// Exact Times draws faint quarter-hour lines, so start and end times can be read off the grid.
+    var quarterHours = false
+
+    var body: some View {
+        let today = Day.key(Date())
+        Canvas { ctx, size in
+            let colW = size.width / 7
+            if let i = days.firstIndex(of: today) {
+                ctx.fill(Path(CGRect(x: CGFloat(i) * colW, y: 0, width: colW, height: size.height)),
+                         with: .color(Theme.todayTint))
+            }
+            if quarterHours {
+                for q in 0..<96 where q % 4 != 0 {
+                    let y = CGFloat(q) * hourHeight / 4 + 0.5
+                    var p = Path(); p.move(to: CGPoint(x: 0, y: y)); p.addLine(to: CGPoint(x: size.width, y: y))
+                    ctx.stroke(p, with: .color(Theme.line.opacity(q % 2 == 0 ? 0.55 : 0.3)),
+                               style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
+                }
+            }
+            for h in 0...24 {
+                let y = CGFloat(h) * hourHeight + 0.5
+                var p = Path(); p.move(to: CGPoint(x: 0, y: y)); p.addLine(to: CGPoint(x: size.width, y: y))
+                ctx.stroke(p, with: .color(Theme.line), lineWidth: 1)
+            }
+            for i in 0...7 {
+                let x = CGFloat(i) * colW + 0.5
+                var p = Path(); p.move(to: CGPoint(x: x, y: 0)); p.addLine(to: CGPoint(x: x, y: size.height))
+                ctx.stroke(p, with: .color(Theme.line), lineWidth: 1)
+            }
+        }
+    }
+}
+
+struct NowLine: View {
+    let days: [String]
+    let colW: CGFloat
+    let hourHeight: CGFloat
+
+    var body: some View {
+        TimelineView(.everyMinute) { ctx in
+            let k = Day.key(ctx.date)
+            ZStack(alignment: .topLeading) {
+                Color.clear
+                if let i = days.firstIndex(of: k) {
+                    let c = Calendar.current.dateComponents([.hour, .minute], from: ctx.date)
+                    let y = CGFloat((c.hour ?? 0) * 60 + (c.minute ?? 0)) / 60 * hourHeight
+                    Rectangle().fill(Theme.accent)
+                        .frame(width: colW, height: 1.5)
+                        .offset(x: CGFloat(i) * colW, y: y - 0.75)
+                    Circle().fill(Theme.accent)
+                        .frame(width: 7, height: 7)
+                        .offset(x: CGFloat(i) * colW - 3.5, y: y - 3.5)
+                }
+            }
+        }
+    }
+}
+
+/// A "[" shape: a line down the left with short ticks at the top and bottom (left open where a class
+/// continues from the day before or into the next day).
+struct TimeBracket: Shape {
+    var openTop = false
+    var openBottom = false
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        let x = r.minX + 1
+        if !openTop { p.move(to: CGPoint(x: r.maxX, y: r.minY + 1)); p.addLine(to: CGPoint(x: x, y: r.minY + 1)) }
+        else { p.move(to: CGPoint(x: x, y: r.minY)) }
+        p.addLine(to: CGPoint(x: x, y: r.maxY - 1))
+        if !openBottom { p.addLine(to: CGPoint(x: r.maxX, y: r.maxY - 1)) }
+        return p
+    }
+}
+
+struct EventCard: View {
+    let occ: Occurrence
+    let start: Int
+    let end: Int
+    let height: CGFloat
+    let lifted: Bool
+    let selected: Bool
+    let past: Bool
+    /// The after-midnight part of a class that started the evening before.
+    var continuation = false
+    /// Exact Times: this class overlaps another one.
+    var overlapMark = false
+    @State private var hover = false
+
+    var body: some View {
+        let e = occ.event
+        let ci = e.colorIndex
+        let compact = height < 40
+        let tiny = height < 16
+        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        ZStack(alignment: .topLeading) {
+            shape.fill(Theme.fill(ci, strong: hover || lifted || selected))
+            Rectangle().fill(Theme.color(ci)).frame(width: 3)
+            Group {
+                if tiny {
+                    EmptyView()
+                } else if compact {
+                    HStack(spacing: 5) {
+                        Text(e.name).fontWeight(.semibold).layoutPriority(1)
+                        Text(continuation ? "until \(clockString(end))" : clockString(start))
+                            .monospacedDigit().opacity(0.75)
+                    }
+                    .lineLimit(1)
+                } else {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(e.name)
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .lineLimit(height > 70 ? 2 : 1)
+                        HStack(spacing: 4) {
+                            Text(continuation ? "until \(clockString(end))" : rangeString(start, end)).monospacedDigit()
+                            if e.repeatsWeekly {
+                                Image(systemName: "arrow.clockwise").font(.system(size: 8.5, weight: .semibold))
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                        .font(.system(size: 11))
+                        .opacity(0.78)
+                        .lineLimit(1)
+                        if !e.topic.isEmpty && height > 62 {
+                            Text(e.topic).font(.system(size: 11)).opacity(0.78).lineLimit(2).padding(.top, 1)
+                        }
+                    }
+                }
+            }
+            .font(.system(size: 12))
+            .foregroundStyle(Theme.ink(ci))
+            .padding(.leading, 9).padding(.trailing, 6)
+            .padding(.vertical, compact ? 3 : 6)
+            .padding(.trailing, overlapMark ? 10 : 0)
+        }
+        .overlay(alignment: .topTrailing) {
+            if overlapMark && !tiny {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 8.5, weight: .bold))
+                    .foregroundStyle(Theme.accent)
+                    .padding(.top, compact ? 4 : 6).padding(.trailing, 5)
+                    .accessibilityHidden(true)
+            }
+        }
+        .clipShape(shape)
+        .overlay {
+            if selected { shape.strokeBorder(Theme.color(ci), lineWidth: 1.5) }
+        }
+        .opacity(past && !hover && !selected ? 0.62 : 1)
+        .shadow(color: .black.opacity(lifted ? 0.14 : 0), radius: lifted ? 10 : 0, y: lifted ? 5 : 0)
+        .opacity(lifted ? 0.5 : 1)
+        .scaleEffect(lifted ? 0.97 : 1)
+        .animation(.snappy(duration: 0.18), value: lifted)
+        .animation(.easeOut(duration: 0.12), value: hover)
+        .onHover { hover = $0 }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(e.name), \(rangeString(start, end))\(overlapMark ? ", overlaps another class" : "")")
+        .accessibilityAddTraits(.isButton)
+    }
+}
+
+// MARK: - Class details popover
+
+struct EventDetail: View {
+    let occ: Occurrence
+    let onEdit: () -> Void
+    let onDelete: () -> Void
+
+    var body: some View {
+        let e = occ.event
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 9) {
+                Circle().fill(e.color).frame(width: 9, height: 9).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(e.name)
+                        .font(.system(size: 19, weight: .semibold, design: Theme.serif))
+                        .foregroundStyle(Theme.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if !e.topic.isEmpty {
+                        Text(e.topic).font(.system(size: 13)).foregroundStyle(Theme.inkSoft)
+                    }
+                }
+                Spacer(minLength: 10)
+                HStack(spacing: 2) {
+                    Button(action: onEdit) { Image(systemName: "pencil") }
+                        .buttonStyle(HoverButtonStyle())
+                        .help("Edit class (E)")
+                    Button(action: onDelete) { Image(systemName: "trash") }
+                        .buttonStyle(HoverButtonStyle(hover: .red))
+                        .help("Delete class (Delete)")
+                }
+                // The E and Delete keys live on hidden buttons: a shortcut on the visible ones stops
+                // their hover highlight from showing.
+                .background {
+                    Group {
+                        Button("Edit", action: onEdit).keyboardShortcut("e", modifiers: [])
+                        Button("Delete", action: onDelete).keyboardShortcut(.delete, modifiers: [])
+                    }
+                    .opacity(0).allowsHitTesting(false).accessibilityHidden(true)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(occ.startDate.formatted(.dateTime.weekday(.wide).month(.wide).day()))
+                    .foregroundStyle(Theme.ink)
+                Text("\(rangeString(e.start, e.end))  ·  \(durationString(e.end - e.start))")
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.inkSoft)
+                if e.repeatsWeekly {
+                    Text(e.repeatText).foregroundStyle(Theme.inkSoft)
+                }
+            }
+            .font(.system(size: 13))
+            .padding(.top, 14)
+            .padding(.leading, 18)
+
+            if !e.links.isEmpty {
+                VStack(spacing: 10) {
+                    ForEach(Array(e.links.enumerated()), id: \.element.id) { i, link in
+                        LinkRow(link: link, primary: i == 0, color: e.color)
+                    }
+                }
+                .padding(.top, 16)
+            }
+
+            if !e.notes.isEmpty {
+                Text(linkified(e.notes))
+                    .font(.system(size: 13))
+                    .lineSpacing(3)
+                    .foregroundStyle(Theme.ink)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.sidebar))
+                    .padding(.top, 16)
+            }
+        }
+        .padding(20)
+        .frame(width: 330)
+        .tint(Theme.accent)
+        .presentationBackground(Theme.paper)
+    }
+}
+
+struct LinkRow: View {
+    let link: ClassLink
+    let primary: Bool
+    let color: Color
+    @State private var copied = false
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: link.isVideo ? "video" : "link")
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.inkSoft)
+                .frame(width: 18)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(link.title).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.ink).lineLimit(1)
+                if !link.label.isEmpty {
+                    Text(link.host).font(.system(size: 11)).foregroundStyle(Theme.inkSoft)
+                        .lineLimit(1).truncationMode(.middle)
+                }
+            }
+            Spacer(minLength: 4)
+            Button {
+                link.copy()
+                withAnimation { copied = true }
+                Task { try? await Task.sleep(for: .seconds(1.5)); withAnimation { copied = false } }
+            } label: {
+                Image(systemName: copied ? "checkmark" : "doc.on.doc").font(.system(size: 12))
+            }
+            .buttonStyle(HoverButtonStyle())
+            .foregroundStyle(Theme.inkSoft)
+            .help(copied ? "Copied" : "Copy link")
+            Group {
+                if primary {
+                    Button("Join") { link.open() }.buttonStyle(CozyButtonStyle(kind: .primary, color: color, small: true))
+                } else {
+                    Button("Open") { link.open() }.buttonStyle(CozyButtonStyle(color: color, small: true))
+                }
+            }
+            .help(link.url)
+        }
+    }
+}
+
+func linkified(_ s: String) -> AttributedString {
+    var a = AttributedString(s)
+    guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return a }
+    for m in detector.matches(in: s, range: NSRange(s.startIndex..., in: s)) {
+        guard let url = m.url, let r = Range(m.range, in: s),
+              let lo = AttributedString.Index(r.lowerBound, within: a),
+              let hi = AttributedString.Index(r.upperBound, within: a) else { continue }
+        a[lo..<hi].link = url
+    }
+    return a
+}
+
+// MARK: - Editor
+
+struct EditorSheet: View {
+    @EnvironmentObject var model: AppModel
+    @State private var d: Draft
+    @State private var confirmDelete = false
+    @FocusState private var nameFocused: Bool
+    @State private var menuHover = false
+
+    init(draft: Draft) { _d = State(initialValue: draft) }
+
+    private var endMinutes: Int { d.end }
+    private var timeError: Bool { d.end <= d.start || d.end - d.start > 720 }
+    private var nameMissing: Bool { d.name.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    private func timeBinding(_ kp: WritableKeyPath<Draft, Int>) -> Binding<Date> {
+        Binding(
+            get: { Day.cal.date(byAdding: .minute, value: d[keyPath: kp], to: Day.cal.startOfDay(for: d.day))! },
+            set: {
+                let c = Day.cal.dateComponents([.hour, .minute], from: $0)
+                var m = (c.hour ?? 0) * 60 + (c.minute ?? 0)
+                // An end time at or before the start means the class runs past midnight.
+                if kp == \Draft.end && m <= d.start { m += 1440 }
+                d[keyPath: kp] = m
+            })
+    }
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.22)
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture { clickedOutside() }
+                .transition(.opacity)
+            card
+                .transition(.scale(scale: 0.97).combined(with: .opacity))
+        }
+    }
+
+    private func close() { withAnimation(.snappy(duration: 0.22)) { model.draft = nil } }
+
+    /// Clicking outside the editor saves and closes it. A new class with no name is simply dropped; a class
+    /// with a mistake in it stays open so the message next to the mistake can be read.
+    private func clickedOutside() {
+        if !nameMissing && !timeError {
+            withAnimation(.snappy(duration: 0.22)) { model.save(draft: d) }
+        } else if d.editingID == nil && nameMissing {
+            close()
+        } else {
+            NSSound.beep()
+        }
+    }
+
+    private var card: some View {
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(d.editingID == nil ? "New class" : "Edit class")
+                    .font(.system(size: 22, weight: .semibold, design: Theme.serif))
+                    .foregroundStyle(Theme.ink)
+                Text(d.day.formatted(.dateTime.weekday(.wide).month(.wide).day()) + " · " + rangeString(d.start, endMinutes))
+                    .font(.system(size: 13))
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.inkSoft)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 24).padding(.top, 22).padding(.bottom, 2)
+
+            Form {
+                Section {
+                    LabeledContent("Class") {
+                        HStack(spacing: 6) {
+                            TextField("Class", text: $d.name, prompt: Text("Name, e.g. AP Biology"))
+                                .labelsHidden()
+                                .focused($nameFocused)
+                            if !model.classSummaries.isEmpty {
+                                Menu {
+                                    ForEach(model.classSummaries) { s in
+                                        Button(s.name) { useClass(s) }
+                                    }
+                                } label: {
+                                    Image(systemName: "chevron.down")
+                                }
+                                .menuStyle(.borderlessButton)
+                                .menuIndicator(.hidden)
+                                .fixedSize()
+                                .padding(.horizontal, 4).padding(.vertical, 2)
+                                .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .fill(Theme.accent.opacity(menuHover ? 0.13 : 0)))
+                                .tint(menuHover ? Theme.accent : Theme.inkSoft)
+                                .onHover { menuHover = $0 }
+                                .animation(.easeOut(duration: 0.12), value: menuHover)
+                                .help("Pick one of your classes (fills in its color and links)")
+                                .accessibilityLabel("Pick one of your classes")
+                            }
+                        }
+                    }
+                    TextField("Topic", text: $d.topic, prompt: Text("Optional"))
+                    LabeledContent("Color") {
+                        HStack(spacing: 6) {
+                            ForEach(Theme.palette.indices, id: \.self) { i in
+                                let on = Theme.index(d.colorIndex) == i
+                                Button {
+                                    d.colorIndex = i; d.colorTouched = true
+                                } label: {
+                                    Circle().fill(Theme.color(i))
+                                        .frame(width: 18, height: 18)
+                                        .overlay {
+                                            if on { Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(.white) }
+                                        }
+                                        .padding(3)
+                                        .contentShape(Circle())
+                                }
+                                .buttonStyle(.plain)
+                                .help(Theme.palette[i].name)
+                                .accessibilityLabel(Theme.palette[i].name)
+                                .accessibilityAddTraits(on ? .isSelected : [])
+                            }
+                        }
+                    }
+                }
+
+                Section {
+                    DatePicker(d.repeats ? "Starts" : "Date", selection: $d.day, displayedComponents: .date)
+                    DatePicker("From", selection: timeBinding(\.start), displayedComponents: .hourAndMinute)
+                    DatePicker("To", selection: timeBinding(\.end), displayedComponents: .hourAndMinute)
+                    if timeError {
+                        Text(d.end - d.start > 720 ? "That's over 12 hours. Check the start and end times."
+                                                   : "The end time needs to be after the start time.")
+                            .font(.callout).foregroundStyle(.red)
+                    } else if d.end > 1440 {
+                        Text("Ends the next day at \(clockString(d.end)) (\(durationString(d.end - d.start))).")
+                            .font(.callout).foregroundStyle(Theme.inkSoft)
+                    }
+                    Toggle("Repeats every week", isOn: $d.repeats.animation(.snappy))
+                    if d.repeats {
+                        LabeledContent("On") { WeekdayPicker(selection: $d.weekdays) }
+                        Toggle("Stops on a date", isOn: $d.hasEnd.animation(.snappy))
+                        if d.hasEnd {
+                            DatePicker("Last class", selection: $d.until, in: d.day..., displayedComponents: .date)
+                        }
+                    }
+                }
+
+                Section {
+                    ForEach($d.links) { $link in
+                        HStack(spacing: 8) {
+                            TextField("Label", text: $link.label, prompt: Text("Label"))
+                                .labelsHidden()
+                                .frame(width: 90)
+                            TextField("Link", text: $link.url, prompt: Text("Paste the class link"))
+                                .labelsHidden()
+                            Button {
+                                withAnimation(.snappy) { d.links.removeAll { $0.id == link.id } }
+                            } label: {
+                                Image(systemName: "xmark").font(.system(size: 10, weight: .semibold))
+                            }
+                            .buttonStyle(HoverButtonStyle(hover: .red))
+                            .foregroundStyle(Theme.inkSoft)
+                            .help("Remove this link")
+                        }
+                    }
+                    Button {
+                        withAnimation(.snappy) { d.links.append(ClassLink()) }
+                    } label: {
+                        Text("Add another link")
+                    }
+                    .buttonStyle(HoverButtonStyle(base: Theme.accent))
+                    .padding(.leading, -5)
+                } header: {
+                    Text("Links")
+                } footer: {
+                    Text("The first link becomes the Join button.").font(.caption).foregroundStyle(Theme.inkSoft)
+                }
+
+                Section("Notes") {
+                    TextEditor(text: $d.notes)
+                        .font(.system(size: 13))
+                        .frame(minHeight: 72)
+                        .scrollContentBackground(.hidden)
+                }
+
+                if d.isSeries {
+                    Text("Changes apply to every week of this class.")
+                        .font(.callout).foregroundStyle(Theme.inkSoft)
+                }
+            }
+            .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
+
+            HStack {
+                if d.editingID != nil {
+                    Button("Delete…", role: .destructive) { confirmDelete = true }
+                        .buttonStyle(HoverButtonStyle(base: .red, hover: .red, padH: 7))
+                }
+                Spacer()
+                Button("Cancel") { close() }
+                    .buttonStyle(CozyButtonStyle())
+                    .keyboardShortcut(.cancelAction)
+                Button(d.editingID == nil ? "Add Class" : "Save") { model.save(draft: d) }
+                    .buttonStyle(CozyButtonStyle(kind: .primary))
+                    .disabled(nameMissing || timeError)
+                    // Return saves through a hidden button: the default-button shortcut on the visible one
+                    // stops its hover from showing.
+                    .background {
+                        Button("Save") { model.save(draft: d) }
+                            .keyboardShortcut(.defaultAction)
+                            .disabled(nameMissing || timeError)
+                            .opacity(0).allowsHitTesting(false).accessibilityHidden(true)
+                    }
+            }
+            .padding(.horizontal, 22).padding(.vertical, 16)
+            .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
+        }
+        .frame(width: 500)
+        .frame(maxHeight: 680)
+        .background(Theme.paper)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.line))
+        .shadow(color: .black.opacity(0.18), radius: 24, y: 10)
+        .padding(.vertical, 16)
+        .tint(Theme.accent)
+        .onAppear { if d.editingID == nil { nameFocused = true } }
+        .onChange(of: d.start) { old, new in
+            // Moving the start keeps the class's length.
+            let dur = max(d.end - old, snapMinutes)
+            d.end = new + dur
+        }
+        .onChange(of: d.repeats) { _, on in
+            if on && d.weekdays.isEmpty { d.weekdays = [Day.cal.component(.weekday, from: d.day)] }
+        }
+        .onChange(of: d.day) { old, new in
+            let oldWD = Day.cal.component(.weekday, from: old)
+            if d.weekdays == [oldWD] { d.weekdays = [Day.cal.component(.weekday, from: new)] }
+        }
+        .onChange(of: d.name) { _, name in
+            guard d.editingID == nil else { return }
+            let key = name.trimmingCharacters(in: .whitespaces).lowercased()
+            if let s = model.classSummaries.first(where: { $0.id == key }) { useClass(s, keepName: true) }
+        }
+        .confirmationDialog("Delete \(d.name)?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button(d.isSeries ? "Delete Every Week" : "Delete", role: .destructive) {
+                if let id = d.editingID { model.deleteEvent(id: id) }
+            }
+        } message: {
+            Text("You can undo this with ⌘Z.")
+        }
+    }
+
+    /// Fills in color and links from a class you already have.
+    private func useClass(_ s: ClassSummary, keepName: Bool = false) {
+        if !keepName { d.name = s.name }
+        if !d.colorTouched || !keepName { d.colorIndex = s.colorIndex }
+        if d.links.allSatisfy({ $0.url.isEmpty }) && !s.links.isEmpty {
+            d.links = s.links.map { ClassLink(label: $0.label, url: $0.url) }
+        }
+    }
+}
+
+struct WeekdayPicker: View {
+    @Binding var selection: Set<Int>
+
+    var body: some View {
+        HStack(spacing: 3) {
+            ForEach(Day.weekdayOrder, id: \.self) { wd in
+                let on = selection.contains(wd)
+                Button {
+                    if on { selection.remove(wd) } else { selection.insert(wd) }
+                } label: {
+                    Text(Calendar.current.shortWeekdaySymbols[wd - 1].prefix(2))
+                        .font(.system(size: 11.5, weight: on ? .semibold : .regular))
+                        .frame(width: 30, height: 24)
+                        .background(RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .fill(on ? Theme.accent.opacity(0.16) : Theme.ink.opacity(0.05)))
+                        .foregroundStyle(on ? Theme.accent : Theme.inkSoft)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(Calendar.current.weekdaySymbols[wd - 1])
+                .accessibilityLabel(Calendar.current.weekdaySymbols[wd - 1])
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+    }
+}
+
+// MARK: - Sidebar
+
+struct SidebarView: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 30) {
+                Greeting()
+                UpNext()
+                MiniMonth()
+                ClassList()
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 6)
+            .padding(.bottom, 24)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            HStack {
+                SettingsLink {
+                    Label("Settings", systemImage: "gearshape")
+                        .font(.system(size: 12.5))
+                }
+                .buttonStyle(HoverButtonStyle(padH: 8, padV: 5))
+                .help("Settings (⌘,)")
+                Spacer()
+            }
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .background(Theme.sidebar)
+            .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
+        }
+        .background(Theme.sidebar)
+    }
+}
+
+/// A little hello, today's date, and what's left of the day — the way a planner opens.
+struct Greeting: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        TimelineView(.everyMinute) { ctx in
+            let hour = Calendar.current.component(.hour, from: ctx.date)
+            let hello = hour < 5 ? "Up late" : hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening"
+            let today = model.occurrences(on: Day.key(ctx.date))
+            let left = today.filter { $0.endDate > ctx.date }.count
+            let summary = today.isEmpty ? "No classes today."
+                : left == 0 ? "That's everything for today."
+                : "\(spelledCount(left)) \(left == 1 ? "class" : "classes") left today."
+            VStack(alignment: .leading, spacing: 3) {
+                Text(hello).font(.system(size: 13)).foregroundStyle(Theme.inkSoft)
+                Text(ctx.date.formatted(.dateTime.weekday(.wide).month(.wide).day()))
+                    .font(.system(size: 21, weight: .semibold, design: Theme.serif))
+                    .foregroundStyle(Theme.ink)
+                Text(summary).font(.system(size: 13)).foregroundStyle(Theme.inkSoft).padding(.top, 2)
+            }
+        }
+    }
+}
+
+struct UpNext: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { ctx in
+            let items = model.upcoming(from: ctx.date, limit: 5)
+            VStack(alignment: .leading, spacing: 12) {
+                SectionLabel("Up next")
+                if let first = items.first {
+                    featured(first, now: ctx.date)
+                    if items.count > 1 {
+                        VStack(alignment: .leading, spacing: 7) {
+                            ForEach(items.dropFirst()) { u in laterRow(u, now: ctx.date) }
+                        }
+                        .padding(.top, 4)
+                    }
+                } else {
+                    Text(model.events.isEmpty ? "Your next class will show up here, ready to join."
+                                              : "Nothing in the next two weeks.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.inkSoft)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+
+    private func featured(_ u: Upcoming, now: Date) -> some View {
+        let e = u.occ.event
+        let live = u.start <= now
+        return HStack(alignment: .top, spacing: 11) {
+            RoundedRectangle(cornerRadius: 1.5).fill(e.color).frame(width: 3)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(e.name)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Theme.ink)
+                    .lineLimit(2)
+                Text(live ? "Happening now · until \(clockString(e.end))" : "\(whenText(u, now: now)) · \(rangeString(e.start, e.end))")
+                    .font(.system(size: 12))
+                    .monospacedDigit()
+                    .foregroundStyle(live ? Theme.accent : Theme.inkSoft)
+                if !e.topic.isEmpty {
+                    Text(e.topic).font(.system(size: 12)).foregroundStyle(Theme.inkSoft).lineLimit(2)
+                }
+                if let link = e.links.first {
+                    Button { link.open() } label: {
+                        Label(link.isVideo ? "Join class" : "Open link", systemImage: link.isVideo ? "video" : "arrow.up.right")
+                    }
+                    .buttonStyle(CozyButtonStyle(kind: .primary, color: e.color))
+                    .padding(.top, 8)
+                    .help(link.url)
+                }
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .contentShape(Rectangle())
+        .onTapGesture { model.reveal(u.occ) }
+    }
+
+    private func laterRow(_ u: Upcoming, now: Date) -> some View {
+        let cal = Calendar.current
+        let day = cal.isDateInToday(u.start) ? "Today"
+            : cal.isDateInTomorrow(u.start) ? "Tmrw" : u.start.formatted(.dateTime.weekday(.abbreviated))
+        return Button { model.reveal(u.occ) } label: {
+            HStack(spacing: 8) {
+                Text(day).font(.system(size: 12)).foregroundStyle(Theme.inkSoft).frame(width: 38, alignment: .leading)
+                Circle().fill(u.occ.event.color).frame(width: 6, height: 6)
+                Text(u.occ.event.name).font(.system(size: 13)).foregroundStyle(Theme.ink).lineLimit(1)
+                Spacer(minLength: 6)
+                Text(clockString(u.occ.start)).font(.system(size: 12)).monospacedDigit().foregroundStyle(Theme.inkSoft)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// "Starts in 25 min", "Today", "Tomorrow" or "Mon".
+func whenText(_ u: Upcoming, now: Date) -> String {
+    let mins = Int(u.start.timeIntervalSince(now) / 60)
+    if mins < 0 { return "Now" }
+    if mins < 60 { return mins <= 1 ? "Starting now" : "In \(mins) min" }
+    let cal = Calendar.current
+    if cal.isDateInToday(u.start) { return "Today" }
+    if cal.isDateInTomorrow(u.start) { return "Tomorrow" }
+    return u.start.formatted(.dateTime.weekday(.wide))
+}
+
+/// A month you can click through: dots in each class's color, the shown week softly marked.
+struct MiniMonth: View {
+    @EnvironmentObject var model: AppModel
+    @State private var month = MiniMonth.startOfMonth(Date())
+
+    static func startOfMonth(_ d: Date) -> Date {
+        Day.cal.date(from: Day.cal.dateComponents([.year, .month], from: d))!
+    }
+
+    var body: some View {
+        let cal = Day.cal
+        let gridStart = Day.startOfWeek(month)
+        let days = (0..<42).map { cal.date(byAdding: .day, value: $0, to: gridStart)! }
+        let shown = Set(model.weekDays)
+        let today = Day.key(Date())
+        VStack(spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                Text(month.formatted(.dateTime.month(.wide)))
+                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.ink)
+                Text(month.formatted(.dateTime.year()))
+                    .font(.system(size: 13)).foregroundStyle(Theme.inkSoft)
+                Spacer()
+                Button { stepMonth(-1) } label: { Image(systemName: "chevron.left") }
+                    .help("Previous month")
+                Button { stepMonth(1) } label: { Image(systemName: "chevron.right") }
+                    .help("Next month")
+            }
+            .buttonStyle(HoverButtonStyle(padH: 4))
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(Theme.inkSoft)
+            .padding(.bottom, 8)
+            HStack(spacing: 0) {
+                ForEach(Day.weekdayOrder, id: \.self) { wd in
+                    Text(cal.veryShortWeekdaySymbols[wd - 1])
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(Theme.inkFaint)
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            .padding(.bottom, 2)
+            ForEach(0..<6, id: \.self) { r in
+                HStack(spacing: 0) {
+                    ForEach(0..<7, id: \.self) { c in
+                        dayCell(days[r * 7 + c], today: today)
+                    }
+                }
+                .padding(.vertical, 1)
+                .background {
+                    if shown.contains(Day.key(days[r * 7])) {
+                        RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.ink.opacity(0.055))
+                    }
+                }
+            }
+        }
+        .onChange(of: model.focusDate) { _, d in
+            withAnimation(.snappy) { month = MiniMonth.startOfMonth(d) }
+        }
+    }
+
+    private func dayCell(_ d: Date, today: String) -> some View {
+        let k = Day.key(d)
+        let isToday = k == today
+        let inMonth = Day.cal.isDate(d, equalTo: month, toGranularity: .month)
+        let first = model.occurrences(on: k).first
+        return Button { model.jump(to: d) } label: {
+            VStack(spacing: 1) {
+                Text(d.formatted(.dateTime.day()))
+                    .font(.system(size: 11.5, weight: isToday ? .bold : .regular))
+                    .monospacedDigit()
+                    .foregroundStyle(isToday ? Theme.accent : inMonth ? Theme.ink : Theme.inkFaint)
+                    .frame(width: 24, height: 22)
+                    .background(Circle().fill(isToday ? Theme.accent.opacity(0.14) : Color.clear))
+                Circle().fill(first.map { Theme.color($0.event.colorIndex) } ?? Color.clear).frame(width: 4, height: 4)
+            }
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(d.formatted(date: .complete, time: .omitted) + (first != nil ? ", has classes" : ""))
+    }
+
+    private func stepMonth(_ n: Int) {
+        withAnimation(.snappy) { month = Day.cal.date(byAdding: .month, value: n, to: month)! }
+    }
+}
+
+struct ClassList: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            SectionLabel("Classes").padding(.bottom, 8)
+            let list = model.classSummaries
+            if list.isEmpty {
+                Text("Each class you add gets a row here. You can hide one for a while, or change its color.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.inkSoft)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(list) { s in ClassRow(summary: s) }
+        }
+    }
+}
+
+struct ClassRow: View {
+    @EnvironmentObject var model: AppModel
+    let summary: ClassSummary
+    @State private var hover = false
+
+    var body: some View {
+        let s = summary
+        let isHidden = model.hidden.contains(s.id)
+        HStack(spacing: 9) {
+            Circle().fill(Theme.color(s.colorIndex)).frame(width: 8, height: 8)
+            Text(s.name).font(.system(size: 13)).foregroundStyle(Theme.ink).lineLimit(1)
+            Spacer(minLength: 6)
+            if hover || isHidden {
+                Button { model.toggleHidden(s.id) } label: {
+                    Image(systemName: isHidden ? "eye.slash" : "eye").font(.system(size: 11))
+                }
+                .buttonStyle(HoverButtonStyle(padH: 4, padV: 2))
+                .foregroundStyle(Theme.inkSoft)
+                .help(isHidden ? "Show \(s.name) on the calendar" : "Hide \(s.name) from the calendar")
+            } else {
+                Text(s.schedule).font(.system(size: 11.5)).foregroundStyle(Theme.inkSoft).lineLimit(1)
+            }
+        }
+        .frame(height: 22)
+        .padding(.horizontal, 8).padding(.vertical, 2)
+        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(hover ? Theme.ink.opacity(0.05) : .clear))
+        .opacity(isHidden ? 0.5 : 1)
+        .padding(.horizontal, -8)
+        .contentShape(Rectangle())
+        .onHover { hover = $0 }
+        .contextMenu {
+            Menu("Color") {
+                ForEach(Theme.palette.indices, id: \.self) { i in
+                    Button(Theme.palette[i].name) { model.setColor(forClass: s.id, to: i) }
+                }
+            }
+            Button(isHidden ? "Show on Calendar" : "Hide from Calendar") { model.toggleHidden(s.id) }
+        }
+    }
+}
+
+// MARK: - Menu bar
+
+struct MenuBarView: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { ctx in
+            let items = model.upcoming(from: ctx.date, limit: 4)
+            VStack(alignment: .leading, spacing: 12) {
+                SectionLabel("Up next")
+                if items.isEmpty {
+                    Text("No classes in the next two weeks.").font(.system(size: 13)).foregroundStyle(Theme.inkSoft)
+                }
+                ForEach(items) { u in
+                    HStack(spacing: 10) {
+                        RoundedRectangle(cornerRadius: 1.5).fill(u.occ.event.color).frame(width: 3, height: 30)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(u.occ.event.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.ink).lineLimit(1)
+                            Text("\(whenText(u, now: ctx.date)) · \(clockString(u.occ.start))")
+                                .font(.system(size: 11.5)).monospacedDigit().foregroundStyle(Theme.inkSoft)
+                        }
+                        Spacer(minLength: 8)
+                        if let link = u.occ.event.links.first {
+                            Button("Join") { link.open() }
+                                .buttonStyle(CozyButtonStyle(kind: .primary, color: u.occ.event.color, small: true))
+                        }
+                    }
+                }
+                Rectangle().fill(Theme.line).frame(height: 1)
+                HStack {
+                    Button("Open Homeroom") {
+                        openWindow(id: "main")
+                        NSApp.activate(ignoringOtherApps: true)
+                    }
+                    Spacer()
+                    Button("Quit") { NSApp.terminate(nil) }
+                }
+                .buttonStyle(HoverButtonStyle(base: Theme.ink, padH: 6))
+                .font(.system(size: 12.5))
+                .foregroundStyle(Theme.inkSoft)
+            }
+            .padding(16)
+            .frame(width: 290)
+            .background(Theme.paper)
+        }
+    }
+}
+
+// MARK: - Sign-in and sync
+// Your account keeps one copy of your classes in the cloud (Firebase). The web version reads and writes
+// the same copy, so the Mac app and the website always show the same classes.
+
+/// The Firebase project's web settings, the same values as docs/config.js. Empty means no accounts.
+enum CloudConfig {
+    static let apiKey = ""
+    static let projectId = ""
+    static var isSet: Bool { !apiKey.isEmpty && !projectId.isEmpty }
+}
+
+private struct StoredAccount: Codable {
+    var uid: String
+    var email: String
+    var refreshToken: String
+}
+
+struct CloudError: LocalizedError {
+    let message: String
+    var errorDescription: String? { message }
+}
+
+@MainActor
+final class CloudSync: ObservableObject {
+    static let shared = CloudSync()
+
+    @Published private(set) var email: String?
+    @Published private(set) var problem: String?
+    @Published private(set) var syncing = false
+    @Published private(set) var lastSync: Date?
+
+    private weak var model: AppModel?
+    private var account: StoredAccount?
+    private var idToken: String?
+    private var tokenExpiry = Date.distantPast
+    /// The cloud copy this Mac last sent or took in; anything else in the cloud is news.
+    private var lastSynced: String?
+    private var pushTask: Task<Void, Never>?
+    private var pollTimer: Timer?
+    private var activeObserver: NSObjectProtocol?
+
+    /// The sign-in is kept in a file only you can read (it gives access to your classes and nothing else).
+    private let accountURL: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("Homeroom/account.json")
+
+    var signedIn: Bool { account != nil }
+
+    func start(model: AppModel) {
+        self.model = model
+        guard CloudConfig.isSet,
+              let data = try? Data(contentsOf: accountURL),
+              let a = try? JSONDecoder().decode(StoredAccount.self, from: data) else { return }
+        account = a
+        email = a.email
+        watch()
+        Task { await pull(launching: true) }
+    }
+
+    // MARK: Account
+
+    func signIn(email: String, password: String) async throws {
+        let r = try await post("https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword",
+                               ["email": email, "password": password, "returnSecureToken": true])
+        try await finishSignIn(r)
+    }
+
+    func signUp(email: String, password: String) async throws {
+        let r = try await post("https://identitytoolkit.googleapis.com/v1/accounts:signUp",
+                               ["email": email, "password": password, "returnSecureToken": true])
+        try await finishSignIn(r)
+    }
+
+    func resetPassword(email: String) async throws {
+        guard !email.isEmpty else { throw CloudError(message: "Type your email above first.") }
+        _ = try await post("https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode",
+                           ["requestType": "PASSWORD_RESET", "email": email])
+    }
+
+    func signOut() {
+        pushTask?.cancel()
+        pollTimer?.invalidate(); pollTimer = nil
+        if let o = activeObserver { NotificationCenter.default.removeObserver(o); activeObserver = nil }
+        try? FileManager.default.removeItem(at: accountURL)
+        account = nil; idToken = nil; lastSynced = nil
+        email = nil; problem = nil; lastSync = nil
+    }
+
+    private func finishSignIn(_ r: [String: Any]) async throws {
+        guard let uid = r["localId"] as? String, let token = r["idToken"] as? String,
+              let refresh = r["refreshToken"] as? String else { throw CloudError(message: "Sign-in didn't work. Try again.") }
+        let a = StoredAccount(uid: uid, email: (r["email"] as? String) ?? "", refreshToken: refresh)
+        account = a
+        idToken = token
+        tokenExpiry = Date().addingTimeInterval(Double(r["expiresIn"] as? String ?? "3600") ?? 3600)
+        store(a)
+        email = a.email
+        problem = nil
+        // Keep the classes from both sides: what's in your account plus anything only on this Mac.
+        syncing = true
+        defer { syncing = false }
+        let remote = try await fetch()
+        guard let model else { return }
+        var merged = remote?.events ?? []
+        let ids = Set(merged.map(\.id))
+        merged += model.events.filter { !ids.contains($0.id) }
+        lastSynced = remote?.raw
+        model.applyRemote(merged)
+        if remote == nil || merged != remote?.events { await push() } else { lastSync = Date() }
+        watch()
+    }
+
+    private func store(_ a: StoredAccount) {
+        guard let data = try? JSONEncoder().encode(a) else { return }
+        try? data.write(to: accountURL, options: .atomic)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: accountURL.path)
+    }
+
+    // MARK: Keeping in step
+
+    private func watch() {
+        pollTimer?.invalidate()
+        pollTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+            Task { @MainActor in await self?.pull() }
+        }
+        if activeObserver == nil {
+            activeObserver = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification,
+                                                                    object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in await self?.pull() }
+            }
+        }
+    }
+
+    /// A change made on this Mac: send it shortly (quick edits in a row go together).
+    func localChanged() {
+        guard signedIn else { return }
+        pushTask?.cancel()
+        pushTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled else { return }
+            await self?.push()
+            self?.pushTask = nil
+        }
+    }
+
+    func syncNow() { Task { await pull() } }
+
+    private func push() async {
+        guard let model, let account,
+              let data = try? JSONEncoder().encode(SaveFile(events: model.events)),
+              let raw = String(data: data, encoding: .utf8), raw != lastSynced else { return }
+        syncing = true
+        defer { syncing = false }
+        do {
+            let body: [String: Any] = ["fields": [
+                "data": ["stringValue": raw],
+                "updated": ["integerValue": String(Int64(Date().timeIntervalSince1970 * 1000))],
+            ]]
+            _ = try await firestore("PATCH", uid: account.uid, body: body)
+            lastSynced = raw
+            lastSync = Date()
+            problem = nil
+        } catch {
+            problem = error.localizedDescription
+        }
+    }
+
+    private func pull(launching: Bool = false) async {
+        guard signedIn, pushTask == nil, !syncing, let model else { return }
+        syncing = true
+        defer { syncing = false }
+        do {
+            guard let remote = try await fetch() else {
+                syncing = false
+                await push()  // nothing in the account yet: this Mac's classes go up
+                return
+            }
+            problem = nil
+            lastSync = Date()
+            guard remote.raw != lastSynced else { return }
+            if remote.events == model.events { lastSynced = remote.raw; return }
+            // Just opened, and this Mac saved more recently than the account changed: this Mac's copy wins.
+            if launching, let saved = model.savedAt, saved > remote.updated {
+                syncing = false
+                await push()
+                return
+            }
+            lastSynced = remote.raw
+            model.applyRemote(remote.events)
+        } catch {
+            problem = error.localizedDescription
+        }
+    }
+
+    // MARK: Network
+
+    private struct Remote { let raw: String; let events: [ClassEvent]; let updated: Date }
+
+    private func fetch() async throws -> Remote? {
+        guard let account else { return nil }
+        guard let doc = try await firestore("GET", uid: account.uid, body: nil),
+              let fields = doc["fields"] as? [String: Any],
+              let raw = (fields["data"] as? [String: Any])?["stringValue"] as? String else { return nil }
+        guard let file = try? JSONDecoder().decode(SaveFile.self, from: Data(raw.utf8)) else {
+            throw CloudError(message: "Couldn't read the classes in your account.")
+        }
+        let u = fields["updated"] as? [String: Any]
+        let ms = Double(u?["integerValue"] as? String ?? "") ?? (u?["doubleValue"] as? Double) ?? 0
+        return Remote(raw: raw, events: file.events, updated: Date(timeIntervalSince1970: ms / 1000))
+    }
+
+    private func firestore(_ method: String, uid: String, body: [String: Any]?) async throws -> [String: Any]? {
+        let token = try await freshToken()
+        let url = URL(string: "https://firestore.googleapis.com/v1/projects/\(CloudConfig.projectId)/databases/(default)/documents/users/\(uid)")!
+        var req = URLRequest(url: url)
+        req.httpMethod = method
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        if let body {
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        }
+        let (data, resp) = try await send(req)
+        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        if method == "GET" && code == 404 { return nil }
+        if code == 401 || code == 403 {
+            idToken = nil
+            throw CloudError(message: "Your account isn't allowed to read these classes.")
+        }
+        guard (200..<300).contains(code) else { throw CloudError(message: "The sync server had a problem (\(code)).") }
+        return try JSONSerialization.jsonObject(with: data) as? [String: Any]
+    }
+
+    private func freshToken() async throws -> String {
+        if let idToken, Date() < tokenExpiry.addingTimeInterval(-60) { return idToken }
+        guard let account else { throw CloudError(message: "Not signed in.") }
+        var req = URLRequest(url: URL(string: "https://securetoken.googleapis.com/v1/token?key=\(CloudConfig.apiKey)")!)
+        req.httpMethod = "POST"
+        req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        let refresh = account.refreshToken.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+        req.httpBody = Data("grant_type=refresh_token&refresh_token=\(refresh)".utf8)
+        let (data, resp) = try await send(req)
+        let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+        guard (resp as? HTTPURLResponse)?.statusCode == 200, let token = json["id_token"] as? String else {
+            let reason = ((json["error"] as? [String: Any])?["message"] as? String) ?? ""
+            if ["TOKEN_EXPIRED", "USER_DISABLED", "USER_NOT_FOUND", "INVALID_REFRESH_TOKEN"].contains(reason) {
+                signOut()
+                throw CloudError(message: "Please sign in again.")
+            }
+            throw CloudError(message: "Couldn't reach your account.")
+        }
+        idToken = token
+        tokenExpiry = Date().addingTimeInterval(Double(json["expires_in"] as? String ?? "3600") ?? 3600)
+        if let newRefresh = json["refresh_token"] as? String, newRefresh != account.refreshToken {
+            self.account?.refreshToken = newRefresh
+            if let a = self.account { store(a) }
+        }
+        return token
+    }
+
+    private func post(_ endpoint: String, _ body: [String: Any]) async throws -> [String: Any] {
+        guard CloudConfig.isSet else { throw CloudError(message: "Sign-in isn't set up yet.") }
+        var req = URLRequest(url: URL(string: "\(endpoint)?key=\(CloudConfig.apiKey)")!)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let (data, resp) = try await send(req)
+        let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+        if (resp as? HTTPURLResponse)?.statusCode == 200 { return json }
+        let reason = ((json["error"] as? [String: Any])?["message"] as? String) ?? ""
+        throw CloudError(message: Self.friendly(reason))
+    }
+
+    private func send(_ req: URLRequest) async throws -> (Data, URLResponse) {
+        do { return try await URLSession.shared.data(for: req) }
+        catch { throw CloudError(message: "Couldn't reach the internet.") }
+    }
+
+    private static func friendly(_ reason: String) -> String {
+        let code = reason.components(separatedBy: " ").first ?? reason
+        switch code {
+        case "EMAIL_EXISTS": return "There's already an account with that email. Try Sign In."
+        case "INVALID_LOGIN_CREDENTIALS", "INVALID_PASSWORD", "EMAIL_NOT_FOUND": return "The email or password is wrong."
+        case "INVALID_EMAIL", "MISSING_EMAIL": return "That email address doesn't look right."
+        case "MISSING_PASSWORD": return "Enter your password."
+        case "WEAK_PASSWORD": return "Use a password with 6 or more characters."
+        case "TOO_MANY_ATTEMPTS_TRY_LATER": return "Too many tries. Wait a minute and try again."
+        case "USER_DISABLED": return "This account has been turned off."
+        case "OPERATION_NOT_ALLOWED": return "Email sign-in isn't turned on for this project yet."
+        default: return reason.isEmpty ? "Something went wrong. Try again." : reason
+        }
+    }
+}
+
+// MARK: - Settings
+// One page you can scroll straight through; the tabs on the left jump to the top of a section.
+
+enum SettingsSection: String, CaseIterable, Identifiable {
+    case account, general, calendar, resizing, reminders, backup
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .account: "Account"
+        case .general: "General"
+        case .calendar: "Calendar"
+        case .resizing: "Moving & resizing"
+        case .reminders: "Reminders"
+        case .backup: "Your classes"
+        }
+    }
+    var icon: String {
+        switch self {
+        case .account: "person.crop.circle"
+        case .general: "gearshape"
+        case .calendar: "calendar"
+        case .resizing: "arrow.up.and.down.square"
+        case .reminders: "bell"
+        case .backup: "tray.full"
+        }
+    }
+}
+
+struct SettingsView: View {
+    @EnvironmentObject var model: AppModel
+    @AppStorage("appearance") private var appearance = "light"
+    @AppStorage("weekStartsMonday") private var weekStartsMonday = false
+    @AppStorage("reminderMinutes") private var reminderMinutes = 5
+    @AppStorage("showMenuBar") private var showMenuBar = true
+    @AppStorage("resizeChangesTime") private var resizeChangesTime = true
+    @AppStorage("snapMinutes") private var snap = 15
+    @AppStorage("newClassMinutes") private var newLength = 60
+    @AppStorage("dimPast") private var dimPast = true
+
+    @ObservedObject private var cloud = CloudSync.shared
+    @State private var email = ""
+    @State private var password = ""
+    @State private var accountMessage: String?
+    @State private var accountBusy = false
+
+    @State private var selected: SettingsSection = .account
+    @State private var scrolledTo: SettingsSection?
+    @State private var jumping = false
+    @State private var hoverTab: SettingsSection?
+
+    var body: some View {
+        HStack(spacing: 0) {
+            tabs
+            Rectangle().fill(Theme.line).frame(width: 1)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 30) {
+                    ForEach(SettingsSection.allCases) { sec in
+                        section(sec).id(sec)
+                    }
+                }
+                .scrollTargetLayout()
+                .padding(.horizontal, 28)
+                .padding(.top, 22)
+                // Room at the end so the last section can scroll up to the top too.
+                .padding(.bottom, 260)
+            }
+            .scrollPosition(id: $scrolledTo, anchor: .top)
+            .background(Theme.paper)
+        }
+        .frame(width: 700, height: 520)
+        .background(Theme.paper)
+        .tint(Theme.accent)
+        .onChange(of: scrolledTo) { _, new in
+            if !jumping, let new { selected = new }
+        }
+        .onChange(of: weekStartsMonday) { _, _ in model.realignWeek() }
+        .onChange(of: reminderMinutes) { _, _ in model.scheduleReminders() }
+    }
+
+    private var tabs: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Settings")
+                .font(.system(size: 20, weight: .semibold, design: Theme.serif))
+                .foregroundStyle(Theme.ink)
+                .padding(.horizontal, 10).padding(.bottom, 12)
+            ForEach(SettingsSection.allCases) { sec in
+                let on = selected == sec
+                Button { jump(to: sec) } label: {
+                    HStack(spacing: 9) {
+                        Image(systemName: sec.icon)
+                            .font(.system(size: 12.5))
+                            .frame(width: 18)
+                            .foregroundStyle(on ? Theme.accent : Theme.inkSoft)
+                        Text(sec.title)
+                            .font(.system(size: 13, weight: on ? .semibold : .regular))
+                            .foregroundStyle(Theme.ink)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 10).padding(.vertical, 7)
+                    .background(on ? Theme.accent.opacity(0.12) : hoverTab == sec ? Theme.ink.opacity(0.06) : .clear,
+                                in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .onHover { inside in
+                    if inside { hoverTab = sec } else if hoverTab == sec { hoverTab = nil }
+                }
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 22)
+        .frame(width: 196)
+        .background(Theme.sidebar)
+    }
+
+    private func jump(to sec: SettingsSection) {
+        jumping = true
+        selected = sec
+        withAnimation(.snappy(duration: 0.35)) { scrolledTo = sec }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { jumping = false }
+    }
+
+    @ViewBuilder
+    private func section(_ sec: SettingsSection) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(sec.title)
+                .font(.system(size: 17, weight: .semibold, design: Theme.serif))
+                .foregroundStyle(Theme.ink)
+            VStack(spacing: 0) { rows(sec) }
+                .background(Theme.sidebar.opacity(0.55), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.line))
+        }
+    }
+
+    @ViewBuilder
+    private func rows(_ sec: SettingsSection) -> some View {
+        switch sec {
+        case .account:
+            accountRows
+        case .general:
+            SettingRow("Appearance") {
+                Picker("", selection: $appearance) {
+                    Text("Paper (light)").tag("light")
+                    Text("Evening (dark)").tag("dark")
+                    Text("Match my Mac").tag("system")
+                }
+            }
+            RowDivider()
+            SettingRow("Week starts on") {
+                Picker("", selection: $weekStartsMonday) {
+                    Text("Sunday").tag(false)
+                    Text("Monday").tag(true)
+                }
+            }
+            RowDivider()
+            SettingRow("Menu bar", note: "Your next class and its Join button, one click away.") {
+                Toggle("", isOn: $showMenuBar).toggleStyle(.switch)
+            }
+        case .calendar:
+            SettingRow("Hour height", note: "Also on the toolbar, or ⌘= and ⌘−.") {
+                Picker("", selection: Binding(get: { model.hourHeight }, set: { v in withAnimation(.snappy) { model.hourHeight = v } })) {
+                    ForEach(Array(zip(hourHeightSteps, ["Snug", "Compact", "Normal", "Roomy", "Spacious", "Tall", "Tallest"])), id: \.0) { h, name in
+                        Text(name).tag(h)
+                    }
+                }
+            }
+            RowDivider()
+            SettingRow("Exact Times", note: "A bracket beside each class shows its exact times; overlaps are marked (⇧⌘E).") {
+                Toggle("", isOn: $model.exactTimes).toggleStyle(.switch)
+            }
+            RowDivider()
+            SettingRow("New classes last", note: "When you click an empty time or press ⌘N.") {
+                Picker("", selection: $newLength) {
+                    Text("30 minutes").tag(30)
+                    Text("45 minutes").tag(45)
+                    Text("1 hour").tag(60)
+                    Text("1 hr 30 min").tag(90)
+                    Text("2 hours").tag(120)
+                }
+            }
+            RowDivider()
+            SettingRow("Fade classes that are over") {
+                Toggle("", isOn: $dimPast).toggleStyle(.switch)
+            }
+        case .resizing:
+            SettingRow("Resizing changes the class time",
+                       note: resizeChangesTime
+                       ? "Dragging a class's bottom edge changes when it ends."
+                       : "Dragging a class's bottom edge only makes its block taller, so it's easier to read. The time you set in the editor stays the same.") {
+                Toggle("", isOn: $resizeChangesTime.animation(.snappy)).toggleStyle(.switch)
+            }
+            RowDivider()
+            SettingRow("Snap to", note: "Moving and resizing step by this much.") {
+                Picker("", selection: $snap) {
+                    Text("5 minutes").tag(5)
+                    Text("10 minutes").tag(10)
+                    Text("15 minutes").tag(15)
+                    Text("30 minutes").tag(30)
+                }
+            }
+            RowDivider()
+            SettingRow("Taller blocks", note: model.hasCustomBoxes
+                       ? "Some blocks were made taller than their class."
+                       : "No blocks have been made taller.") {
+                Button("Reset All") { model.resetBoxes() }
+                    .buttonStyle(CozyButtonStyle(small: true))
+                    .disabled(!model.hasCustomBoxes)
+            }
+        case .reminders:
+            SettingRow("Remind me", note: "Clicking a reminder opens the class's first link.") {
+                Picker("", selection: $reminderMinutes) {
+                    Text("Off").tag(0)
+                    Text("1 minute before").tag(1)
+                    Text("5 minutes before").tag(5)
+                    Text("10 minutes before").tag(10)
+                    Text("15 minutes before").tag(15)
+                }
+            }
+        case .backup:
+            SettingRow("Saved in") {
+                Text((model.fileURL.path as NSString).abbreviatingWithTildeInPath)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.inkSoft)
+                    .textSelection(.enabled)
+                    .lineLimit(1).truncationMode(.middle)
+            }
+            RowDivider()
+            SettingRow("Backup", note: "A copy of all your classes, links and notes.") {
+                HStack(spacing: 8) {
+                    Button("Export…") { model.exportBackup() }
+                    Button("Import…") { model.importBackup() }
+                }
+                .buttonStyle(CozyButtonStyle(small: true))
+            }
+            RowDivider()
+            SettingRow("Data folder") {
+                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([model.fileURL]) }
+                    .buttonStyle(CozyButtonStyle(small: true))
+            }
+        }
+    }
+}
+
+extension SettingsView {
+    @ViewBuilder
+    var accountRows: some View {
+        if !CloudConfig.isSet {
+            SettingRow("Sign-in isn't set up yet",
+                       note: "Your classes are saved on this Mac. Use Export and Import below to move them to the web version.") { EmptyView() }
+        } else if let signedInAs = cloud.email {
+            SettingRow("Signed in as \(signedInAs)", note: syncNote) {
+                HStack(spacing: 8) {
+                    Button("Sync Now") { cloud.syncNow() }.disabled(cloud.syncing)
+                    Button("Sign Out") { cloud.signOut() }
+                }
+                .buttonStyle(CozyButtonStyle(small: true))
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Sign in to keep the same classes here and in the web version.")
+                    .font(.system(size: 12)).foregroundStyle(Theme.inkSoft)
+                TextField("Email", text: $email)
+                    .textContentType(.username)
+                    .textFieldStyle(.roundedBorder)
+                SecureField("Password (6 or more characters)", text: $password)
+                    .textContentType(.password)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { account { try await cloud.signIn(email: trimmedEmail, password: password) } }
+                if let accountMessage {
+                    Text(accountMessage).font(.system(size: 12))
+                        .foregroundStyle(accountMessage.hasPrefix("✓") ? Theme.inkSoft : Color(red: 0.8, green: 0.27, blue: 0.23))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                HStack(spacing: 8) {
+                    Button("Sign In") { account { try await cloud.signIn(email: trimmedEmail, password: password) } }
+                        .buttonStyle(CozyButtonStyle(kind: .primary, small: true))
+                    Button("Create Account") { account { try await cloud.signUp(email: trimmedEmail, password: password) } }
+                        .buttonStyle(CozyButtonStyle(small: true))
+                    Spacer()
+                    Button("Forgot password?") {
+                        account {
+                            try await cloud.resetPassword(email: trimmedEmail)
+                            accountMessage = "✓ Password reset email sent."
+                        }
+                    }
+                    .buttonStyle(HoverButtonStyle())
+                    .font(.system(size: 12))
+                }
+                .disabled(accountBusy)
+            }
+            .padding(14)
+        }
+    }
+
+    private var trimmedEmail: String { email.trimmingCharacters(in: .whitespaces) }
+
+    private var syncNote: String {
+        if let p = cloud.problem { return p }
+        if cloud.syncing { return "Syncing…" }
+        if let t = cloud.lastSync { return "Synced \(t.formatted(date: .omitted, time: .shortened)). Your classes match the web version." }
+        return "Your classes sync with the web version."
+    }
+
+    private func account(_ work: @escaping () async throws -> Void) {
+        accountMessage = nil
+        accountBusy = true
+        Task {
+            do { try await work(); password = "" }
+            catch { accountMessage = error.localizedDescription }
+            accountBusy = false
+        }
+    }
+}
+
+/// One line of a settings card: a label (with an optional note under it) and its control on the right.
+struct SettingRow<Control: View>: View {
+    let title: String
+    let note: String?
+    let control: Control
+    init(_ title: String, note: String? = nil, @ViewBuilder control: () -> Control) {
+        self.title = title; self.note = note; self.control = control()
+    }
+    var body: some View {
+        HStack(alignment: .center, spacing: 16) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.system(size: 13)).foregroundStyle(Theme.ink)
+                if let note {
+                    Text(note).font(.system(size: 11.5)).foregroundStyle(Theme.inkSoft)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 8)
+            control.labelsHidden().fixedSize()
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
+    }
+}
+
+struct RowDivider: View {
+    var body: some View { Rectangle().fill(Theme.line).frame(height: 1).padding(.leading, 14) }
+}

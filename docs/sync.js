@@ -1,0 +1,103 @@
+// Sign-in and sync for the web version. Each account has one document, users/{uid}, holding the
+// same JSON file the Mac app saves (field "data") and when it last changed (field "updated", ms).
+// The Mac app reads and writes that same document, so both always show the same classes.
+const cfg = window.HOMEROOM_FIREBASE || {};
+const app = window.Homeroom;
+
+const state = {
+  configured: !!cfg.apiKey,
+  user: null, error: '', syncing: false, statusText: '',
+  push() {},
+  async signIn() {}, async signUp() {}, async signOut() {}, async resetPassword() {},
+};
+window.HomeroomSync = state;
+
+const SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
+
+function friendly(e) {
+  const code = (e && e.code) || '';
+  const map = {
+    'auth/invalid-email': 'That email address doesn’t look right.',
+    'auth/missing-password': 'Enter your password.',
+    'auth/weak-password': 'Use a password with 6 or more characters.',
+    'auth/email-already-in-use': 'There’s already an account with that email. Try Sign In.',
+    'auth/invalid-credential': 'The email or password is wrong.',
+    'auth/wrong-password': 'The email or password is wrong.',
+    'auth/user-not-found': 'No account with that email. Try Create Account.',
+    'auth/too-many-requests': 'Too many tries. Wait a minute and try again.',
+    'auth/network-request-failed': 'Couldn’t reach the internet.',
+    'permission-denied': 'Your account isn’t allowed to read these classes.',
+    'unavailable': 'Offline. Changes will sync when you’re back online.',
+  };
+  return map[code] || (e && e.message) || String(e);
+}
+
+if (state.configured) start().catch(e => { state.error = friendly(e); app.refreshAccount(); });
+
+async function start() {
+  const [{ initializeApp }, auth, fs] = await Promise.all([
+    import(SDK + 'firebase-app.js'), import(SDK + 'firebase-auth.js'), import(SDK + 'firebase-firestore.js'),
+  ]);
+  const fb = initializeApp(cfg);
+  const a = auth.getAuth(fb);
+  const db = fs.initializeFirestore(fb, { localCache: fs.persistentLocalCache() });
+
+  let unsub = null, lastSent = '', pushTimer = null;
+  const ref = uid => fs.doc(db, 'users', uid);
+
+  const write = async file => {
+    if (!state.user) return;
+    const data = JSON.stringify(file);
+    if (data === lastSent) return;
+    lastSent = data;
+    state.syncing = true; app.refreshAccount();
+    try {
+      await fs.setDoc(ref(state.user.uid), { data, updated: Date.now() });
+      state.error = '';
+    } catch (e) { state.error = friendly(e); lastSent = ''; }
+    state.syncing = false; app.refreshAccount();
+  };
+
+  state.push = file => { clearTimeout(pushTimer); pushTimer = setTimeout(() => write(file), 400); };
+  // Signing in on purpose merges this browser's classes into the account; reopening the page doesn't.
+  let justSignedIn = false;
+  state.signIn = (email, pass) => { justSignedIn = true; return auth.signInWithEmailAndPassword(a, email, pass).catch(e => { justSignedIn = false; throw new Error(friendly(e)); }); };
+  state.signUp = (email, pass) => { justSignedIn = true; return auth.createUserWithEmailAndPassword(a, email, pass).catch(e => { justSignedIn = false; throw new Error(friendly(e)); }); };
+  state.resetPassword = email => {
+    if (!email) throw new Error('Type your email above first.');
+    return auth.sendPasswordResetEmail(a, email).catch(e => { throw new Error(friendly(e)); });
+  };
+  state.signOut = () => auth.signOut(a);
+
+  auth.onAuthStateChanged(a, async user => {
+    unsub?.(); unsub = null; lastSent = '';
+    state.user = user ? { uid: user.uid, email: user.email } : null;
+    state.error = '';
+    app.refreshAccount();
+    if (!user) return;
+
+    try {
+      const snap = await fs.getDoc(ref(user.uid));
+      const remote = snap.exists() ? JSON.parse(snap.data().data || '{}') : null;
+      if (justSignedIn || !remote) {
+        // Keep the classes from both sides: what's in the account plus anything only in this browser.
+        const merged = app.mergeRemote(remote || { events: [] });
+        if (!remote || JSON.stringify(merged.events) !== JSON.stringify(remote.events || [])) await write(merged);
+        else lastSent = snap.data().data;
+      } else {
+        lastSent = snap.data().data;
+        app.applyRemote(remote);
+      }
+      justSignedIn = false;
+    } catch (e) { state.error = friendly(e); app.refreshAccount(); }
+
+    // From now on, changes made anywhere show up here right away.
+    unsub = fs.onSnapshot(ref(user.uid), snap => {
+      if (!snap.exists() || snap.metadata.hasPendingWrites) return;
+      const raw = snap.data().data || '';
+      if (raw === lastSent) return;
+      try { lastSent = raw; app.applyRemote(JSON.parse(raw)); state.error = ''; } catch {}
+      app.refreshAccount();
+    }, e => { state.error = friendly(e); app.refreshAccount(); });
+  });
+}

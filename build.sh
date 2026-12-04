@@ -1,0 +1,99 @@
+#!/bin/bash
+# Builds "Homeroom.app" in this folder and installs a copy in /Applications.
+# Needs Apple's command line tools (free): xcode-select --install
+set -euo pipefail
+cd "$(dirname "$0")"
+
+if ! command -v swiftc >/dev/null 2>&1; then
+  echo "swiftc not found. Install Apple's command line tools first:  xcode-select --install"
+  exit 1
+fi
+
+APP="Homeroom.app"
+MIN_MACOS="14.0"
+TARGET="$(uname -m)-apple-macos$MIN_MACOS"
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+
+echo "Compiling…"
+if ! swiftc -O -parse-as-library -swift-version 5 -target "$TARGET" \
+  -o "$APP/Contents/MacOS/Homeroom" app/Homeroom.swift > build.log 2>&1; then
+  grep -E "error:" build.log | head -20
+  echo
+  echo "Build failed. Full details are in build.log"
+  rm -rf "$APP"
+  exit 1
+fi
+
+# App icon (drawn once, then reused)
+if [ ! -f app/AppIcon.icns ]; then
+  TMP=$(mktemp -d)
+  if swiftc -O -target "$TARGET" -o "$TMP/make-icon" app/make-icon.swift >> build.log 2>&1 \
+     && "$TMP/make-icon" "$TMP/icon.png"; then
+    mkdir "$TMP/AppIcon.iconset"
+    for s in 16 32 128 256 512; do
+      sips -z $s $s "$TMP/icon.png" --out "$TMP/AppIcon.iconset/icon_${s}x${s}.png" >/dev/null
+      d=$((s * 2))
+      sips -z $d $d "$TMP/icon.png" --out "$TMP/AppIcon.iconset/icon_${s}x${s}@2x.png" >/dev/null
+    done
+    iconutil -c icns "$TMP/AppIcon.iconset" -o app/AppIcon.icns || true
+  fi
+  rm -rf "$TMP"
+fi
+[ -f app/AppIcon.icns ] && cp app/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+
+cat > "$APP/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>Homeroom</string>
+  <key>CFBundleDisplayName</key><string>Homeroom</string>
+  <key>CFBundleIdentifier</key><string>local.homeroom.calendar</string>
+  <key>CFBundleExecutable</key><string>Homeroom</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>1.0</string>
+  <key>CFBundleVersion</key><string>1</string>
+  <key>LSMinimumSystemVersion</key><string>__MIN_MACOS__</string>
+  <key>LSApplicationCategoryType</key><string>public.app-category.education</string>
+  <key>NSHighResolutionCapable</key><true/>
+</dict>
+</plist>
+PLIST
+
+plutil -replace LSMinimumSystemVersion -string "$MIN_MACOS" "$APP/Contents/Info.plist"
+if ! codesign --force --sign - "$APP" >> build.log 2>&1 \
+   || ! codesign --verify --deep --strict "$APP" >> build.log 2>&1; then
+  echo "Build failed: the app's signature is invalid. Full details are in build.log"
+  exit 1
+fi
+echo "Built: $PWD/$APP"
+
+# Install into Applications. The new copy is put in place whole, and the old one is only removed once that has worked.
+if [ "${HOMEROOM_NO_INSTALL:-}" != "1" ]; then
+  DEST="/Applications/$APP"; NEW="/Applications/.Homeroom.new.app"; OLD="/Applications/.Homeroom.old.app"
+  rm -rf "$NEW" "$OLD"
+  if ! { cp -Rc "$APP" "$NEW" 2>/dev/null || cp -R "$APP" "$NEW"; } || ! codesign --verify --deep --strict "$NEW"; then
+    rm -rf "$NEW"
+    echo "Install failed: couldn't copy into /Applications. The installed app was left as it was."
+    exit 1
+  fi
+  if pgrep -x Homeroom >/dev/null; then
+    osascript -e 'tell application "Homeroom" to quit' >/dev/null 2>&1 || true
+    for i in 1 2 3 4 5; do pgrep -x Homeroom >/dev/null || break; sleep 1; done
+    pkill -x Homeroom 2>/dev/null || true
+  fi
+  if [ -d "$DEST" ] && ! mv "$DEST" "$OLD"; then
+    rm -rf "$NEW"
+    echo "Install failed: couldn't replace the installed app. It was left as it was."
+    exit 1
+  fi
+  if ! mv "$NEW" "$DEST"; then
+    if [ -d "$OLD" ]; then mv "$OLD" "$DEST"; fi
+    echo "Install failed: the previous app was put back."
+    exit 1
+  fi
+  rm -rf "$OLD"
+  echo "Installed: $DEST"
+fi
