@@ -2532,8 +2532,8 @@ struct MenuBarView: View {
 
 /// The Firebase project's web settings, the same values as docs/config.js. Empty means no accounts.
 enum CloudConfig {
-    static let apiKey = ""
-    static let projectId = ""
+    static let apiKey = "AIzaSyARV-g1ObhiaRciJMFDTksX6UIoaTM5-I4"
+    static let projectId = "homeroom-b87a1"
     static var isSet: Bool { !apiKey.isEmpty && !projectId.isEmpty }
 }
 
