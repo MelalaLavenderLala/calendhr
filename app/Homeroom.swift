@@ -2860,6 +2860,9 @@ struct SettingsView: View {
     @ObservedObject private var cloud = CloudSync.shared
     @State private var email = ""
     @State private var password = ""
+    @State private var confirmPassword = ""
+    @State private var creatingAccount = false
+    @State private var showPassword = false
     @State private var accountMessage: String?
     @State private var accountBusy = false
 
@@ -3079,31 +3082,44 @@ extension SettingsView {
             }
         } else {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Sign in to keep the same classes here and in the web version.")
+                Text(creatingAccount ? "Make an account to keep the same classes here and in the web version."
+                                     : "Sign in to keep the same classes here and in the web version.")
                     .font(.system(size: 12)).foregroundStyle(Theme.inkSoft)
                 TextField("Email", text: $email)
                     .textContentType(.username)
                     .textFieldStyle(.roundedBorder)
-                SecureField("Password (6 or more characters)", text: $password)
-                    .textContentType(.password)
-                    .textFieldStyle(.roundedBorder)
-                    .onSubmit { account { try await cloud.signIn(email: trimmedEmail, password: password) } }
+                passwordField(creatingAccount ? "Password (6 or more characters)" : "Password", text: $password)
+                    .onSubmit { if !creatingAccount { signIn() } }
+                if creatingAccount {
+                    passwordField("Type the password again", text: $confirmPassword)
+                        .onSubmit { createAccount() }
+                }
                 if let accountMessage {
                     Text(accountMessage).font(.system(size: 12))
                         .foregroundStyle(accountMessage.hasPrefix("✓") ? Theme.inkSoft : Color(red: 0.8, green: 0.27, blue: 0.23))
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 HStack(spacing: 8) {
-                    Button("Sign In") { account { try await cloud.signIn(email: trimmedEmail, password: password) } }
-                        .buttonStyle(CozyButtonStyle(kind: .primary, small: true))
-                    Button("Create Account") { account { try await cloud.signUp(email: trimmedEmail, password: password) } }
-                        .buttonStyle(CozyButtonStyle(small: true))
-                    Spacer()
-                    Button("Forgot password?") {
-                        account {
-                            try await cloud.resetPassword(email: trimmedEmail)
-                            accountMessage = "✓ Password reset email sent."
+                    if creatingAccount {
+                        Button("Create Account") { createAccount() }
+                            .buttonStyle(CozyButtonStyle(kind: .primary, small: true))
+                    } else {
+                        Button("Sign In") { signIn() }
+                            .buttonStyle(CozyButtonStyle(kind: .primary, small: true))
+                        Button("Forgot password?") {
+                            account {
+                                try await cloud.resetPassword(email: trimmedEmail)
+                                accountMessage = "✓ Password reset email sent."
+                            }
                         }
+                        .buttonStyle(HoverButtonStyle())
+                        .font(.system(size: 12))
+                    }
+                    Spacer()
+                    Button(creatingAccount ? "Have an account? Sign in" : "New here? Create an account") {
+                        creatingAccount.toggle()
+                        confirmPassword = ""
+                        accountMessage = nil
                     }
                     .buttonStyle(HoverButtonStyle())
                     .font(.system(size: 12))
@@ -3115,6 +3131,38 @@ extension SettingsView {
     }
 
     private var trimmedEmail: String { email.trimmingCharacters(in: .whitespaces) }
+
+    /// A password box with an eye button that shows what's typed.
+    private func passwordField(_ placeholder: String, text: Binding<String>) -> some View {
+        HStack(spacing: 4) {
+            Group {
+                if showPassword { TextField(placeholder, text: text) } else { SecureField(placeholder, text: text) }
+            }
+            .textContentType(.password)
+            .textFieldStyle(.roundedBorder)
+            Button { showPassword.toggle() } label: {
+                Image(systemName: showPassword ? "eye.slash" : "eye").frame(width: 18)
+            }
+            .buttonStyle(HoverButtonStyle())
+            .help(showPassword ? "Hide password" : "Show password")
+            .accessibilityLabel(showPassword ? "Hide password" : "Show password")
+        }
+    }
+
+    private func signIn() {
+        account { try await cloud.signIn(email: trimmedEmail, password: password) }
+    }
+
+    private func createAccount() {
+        guard password == confirmPassword else {
+            accountMessage = "The two passwords don't match."
+            return
+        }
+        account {
+            try await cloud.signUp(email: trimmedEmail, password: password)
+            confirmPassword = ""
+        }
+    }
 
     private var syncNote: String {
         if let p = cloud.problem { return p }

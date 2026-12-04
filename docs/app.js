@@ -98,6 +98,7 @@ const S = {
   toast: null,
   editor: null,
   placed: new Map(),
+  acct: { mode: 'in', show: false, email: '' },   // the sign-in form: signing in or making an account
 };
 
 function loadLocal() {
@@ -1052,9 +1053,19 @@ function saveDraft() {
 
 // ---------- Settings ----------
 
+// Line icons drawn in the text color, like the toolbar's (emoji would bring their own colors).
+const svg = d => `<svg viewBox="0 0 20 20" class="ico" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const ICONS = {
+  account: svg('<circle cx="10" cy="10" r="7.5"/><circle cx="10" cy="8.2" r="2.6"/><path d="M5 15.5c1.2-2 2.9-3 5-3s3.8 1 5 3"/>'),
+  general: svg('<circle cx="10" cy="10" r="2.6"/><path d="M10 2.8v2M10 15.2v2M2.8 10h2M15.2 10h2M4.9 4.9l1.4 1.4M13.7 13.7l1.4 1.4M4.9 15.1l1.4-1.4M13.7 6.3l1.4-1.4"/><circle cx="10" cy="10" r="5.2"/>'),
+  calendar: svg('<rect x="3" y="4.5" width="14" height="12.5" rx="2"/><path d="M3 8.5h14M7 2.8v3M13 2.8v3"/>'),
+  resizing: svg('<path d="M10 3v14M7 6l3-3 3 3M7 14l3 3 3-3"/>'),
+  reminders: svg('<path d="M5.5 13.5V9a4.5 4.5 0 0 1 9 0v4.5l1.2 1.5H4.3z"/><path d="M8.3 17a1.8 1.8 0 0 0 3.4 0"/>'),
+  backup: svg('<path d="M3 11.5 5 4.5h10l2 7v4a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 15.5z"/><path d="M3 11.5h4l1 2h4l1-2h4"/>'),
+};
 const SECTIONS = [
-  ['account', 'Account', '☁'], ['general', 'General', '⚙'], ['calendar', 'Calendar', '▦'],
-  ['resizing', 'Moving & resizing', '↕'], ['reminders', 'Reminders', '🔔'], ['backup', 'Your classes', '▤'],
+  ['account', 'Account'], ['general', 'General'], ['calendar', 'Calendar'],
+  ['resizing', 'Moving & resizing'], ['reminders', 'Reminders'], ['backup', 'Your classes'],
 ];
 
 function openSettings(section) {
@@ -1063,7 +1074,7 @@ function openSettings(section) {
   el.className = 'backdrop'; el.id = 'settings';
   el.innerHTML = `<div class="card settings" role="dialog" aria-modal="true" aria-label="Settings">
     <nav class="tabs"><h2>Settings</h2>
-      ${SECTIONS.map(([id, t, i]) => `<button class="tab" data-tab="${id}"><span class="ti">${i}</span>${t}</button>`).join('')}
+      ${SECTIONS.map(([id, t]) => `<button class="tab" data-tab="${id}"><span class="ti">${ICONS[id]}</span>${t}</button>`).join('')}
       <div class="close-row"><button class="cozy small" id="settings-close">Done</button></div>
     </nav>
     <div class="pages" id="settings-pages"></div></div>`;
@@ -1096,6 +1107,9 @@ function srow(title, note, control) {
 const sw = (id, on) => `<label class="switch"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}><span></span></label>`;
 const sel = (id, opts, v) => `<select id="${id}">${opts.map(([val, t]) => `<option value="${esc(val)}" ${String(val) === String(v) ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
 
+const EYE = svg('<path d="M2 10s3-5.5 8-5.5S18 10 18 10s-3 5.5-8 5.5S2 10 2 10z"/><circle cx="10" cy="10" r="2.5"/>');
+const EYE_OFF = svg('<path d="M2 10s3-5.5 8-5.5S18 10 18 10s-3 5.5-8 5.5S2 10 2 10z"/><circle cx="10" cy="10" r="2.5"/><path d="M3.5 3.5l13 13"/>');
+
 function renderSettings() {
   const pages = $('#settings-pages'); if (!pages) return;
   const top = pages.scrollTop;
@@ -1109,14 +1123,21 @@ function renderSettings() {
     account = srow(`Signed in as ${esc(sync.user.email)}`, esc(sync.statusText || 'Your classes sync with the Mac app and any other browser you sign in on.'),
       '<button class="cozy small" id="acct-out">Sign Out</button>');
   } else {
+    const creating = S.acct.mode === 'up', shown = S.acct.show;
+    const passField = (id, placeholder, auto) => `<div class="pass-field">
+        <input class="boxed" id="${id}" type="${shown ? 'text' : 'password'}" autocomplete="${auto}" placeholder="${placeholder}">
+        <button type="button" class="hover-btn eye-btn" data-eye-pass title="${shown ? 'Hide' : 'Show'} password" aria-label="${shown ? 'Hide' : 'Show'} password" aria-pressed="${shown}">${shown ? EYE_OFF : EYE}</button>
+      </div>`;
     account = `<div class="account-form">
-      <div class="soft-note">Sign in to keep the same classes here and in the Mac app.</div>
-      <input class="boxed" id="acct-email" type="email" autocomplete="username" placeholder="Email">
-      <input class="boxed" id="acct-pass" type="password" autocomplete="current-password" placeholder="Password (6 or more characters)">
+      <div class="soft-note">${creating ? 'Make an account to keep the same classes here and in the Mac app.' : 'Sign in to keep the same classes here and in the Mac app.'}</div>
+      <input class="boxed" id="acct-email" type="email" autocomplete="${creating ? 'email' : 'username'}" placeholder="Email" value="${esc(S.acct.email)}">
+      ${passField('acct-pass', creating ? 'Password (6 or more characters)' : 'Password', creating ? 'new-password' : 'current-password')}
+      ${creating ? passField('acct-pass2', 'Type the password again', 'new-password') : ''}
       <div class="err" id="acct-err" ${sync.error ? '' : 'hidden'}>${esc(sync.error || '')}</div>
-      <div class="acts"><button class="cozy primary small" id="acct-in">Sign In</button>
-        <button class="cozy small" id="acct-up">Create Account</button>
-        <button class="hover-btn" id="acct-reset">Forgot password?</button></div></div>`;
+      <div class="acts">${creating
+        ? '<button class="cozy primary small" id="acct-up">Create Account</button><span class="spacer"></span><button class="hover-btn" id="acct-mode">Have an account? Sign in</button>'
+        : '<button class="cozy primary small" id="acct-in">Sign In</button><button class="hover-btn" id="acct-reset">Forgot password?</button><span class="spacer"></span><button class="hover-btn" id="acct-mode">New here? Create an account</button>'}
+      </div></div>`;
   }
   pages.innerHTML = `
     <section id="sec-account"><h3>Account</h3><div class="group-box">${account}</div></section>
@@ -1172,10 +1193,24 @@ function renderSettings() {
   const showErr = m => { const e = $('#acct-err'); if (e) { e.hidden = !m; e.textContent = m || ''; } };
   const run = async (f) => { showErr(''); try { await f(); } catch (e) { showErr(e.message || String(e)); } };
   const bi = $('#acct-in'); if (bi) bi.onclick = () => run(() => sync.signIn(val('acct-email'), $('#acct-pass').value));
-  const bu = $('#acct-up'); if (bu) bu.onclick = () => run(() => sync.signUp(val('acct-email'), $('#acct-pass').value));
+  const bu = $('#acct-up'); if (bu) bu.onclick = () => run(() => {
+    if ($('#acct-pass').value !== $('#acct-pass2').value) throw new Error('The two passwords don\u2019t match.');
+    return sync.signUp(val('acct-email'), $('#acct-pass').value);
+  });
+  // Switching between signing in and making an account (or showing the password) keeps what's typed.
+  const keepTyped = () => { S.acct.email = $('#acct-email')?.value || ''; return [$('#acct-pass')?.value || '', $('#acct-pass2')?.value || '']; };
+  const restore = ([a, b]) => { if ($('#acct-pass')) $('#acct-pass').value = a; if ($('#acct-pass2')) $('#acct-pass2').value = b; };
+  const bm = $('#acct-mode'); if (bm) bm.onclick = () => {
+    const typed = keepTyped(); S.acct.mode = S.acct.mode === 'up' ? 'in' : 'up'; renderSettings(); restore([typed[0], '']);
+    $('#acct-email')?.focus();
+  };
+  document.querySelectorAll('[data-eye-pass]').forEach(b => b.onclick = () => {
+    const typed = keepTyped(); S.acct.show = !S.acct.show; renderSettings(); restore(typed);
+  });
+  $('#acct-pass2')?.addEventListener('keydown', e => { if (e.key === 'Enter') bu?.click(); });
   const br = $('#acct-reset'); if (br) br.onclick = () => run(async () => { await sync.resetPassword(val('acct-email')); showErr(''); toast('Password reset email sent.', false); });
   const bo = $('#acct-out'); if (bo) bo.onclick = () => run(() => sync.signOut());
-  $('#acct-pass')?.addEventListener('keydown', e => { if (e.key === 'Enter') bi?.click(); });
+  $('#acct-pass')?.addEventListener('keydown', e => { if (e.key === 'Enter') (bi || bu)?.click(); });
 }
 
 // ---------- Backup ----------

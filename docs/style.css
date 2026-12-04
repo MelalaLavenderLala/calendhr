@@ -420,7 +420,7 @@ textarea.boxed { width: 100%; min-height: 72px; resize: vertical; }
   display: flex; align-items: center; gap: 9px; padding: 7px 10px; border-radius: 7px; border: 0; background: transparent;
   text-align: left; cursor: pointer; color: var(--ink); font-size: 13px;
 }
-.settings .tab .ti { width: 18px; text-align: center; color: var(--ink-soft); }
+.settings .tab .ti { width: 18px; display: flex; justify-content: center; color: var(--ink-soft); }
 .settings .tab:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
 .settings .tab.on { background: color-mix(in srgb, var(--accent) 12%, transparent); font-weight: 600; }
 .settings .tab.on .ti { color: var(--accent); }
@@ -437,6 +437,10 @@ textarea.boxed { width: 100%; min-height: 72px; resize: vertical; }
 .account-form { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; }
 .account-form input { width: 100%; }
 .account-form .acts { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.account-form .acts .spacer { flex: 1; }
+.pass-field { position: relative; }
+.pass-field input { padding-right: 36px; }
+.pass-field .eye-btn { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); padding: 4px 5px; }
 
 /* ---------- Small screens ---------- */
 
