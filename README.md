@@ -51,6 +51,8 @@ To try it locally: `cd docs && python3 -m http.server 8765`, then open http://lo
 Accounts and syncing use Firebase (free tier): email-and-password sign-in, and one Firestore document
 per account (`users/{id}`) holding the same JSON as `classes.json`. Changes show up on the website right
 away and in the Mac app within 30 seconds (or as soon as you switch to it).
+Settings sync too: appearance, week start, hour height, Exact Times, new class length, fading past
+classes, resizing, snap and hidden classes. Reminders, the menu bar icon and the sidebar stay per device.
 
 To set it up: create a Firebase project, turn on *Authentication → Email/Password* and *Firestore*,
 publish the rules in `firestore.rules`, and add a web app. Put its `apiKey`, `authDomain`, `projectId` and
