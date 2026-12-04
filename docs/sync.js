@@ -58,7 +58,8 @@ async function start() {
     state.syncing = false; app.refreshAccount();
   };
 
-  state.push = file => { clearTimeout(pushTimer); pushTimer = setTimeout(() => write(file), 400); };
+  // Sends the latest copy (classes and settings) shortly after the last change.
+  state.push = () => { clearTimeout(pushTimer); pushTimer = setTimeout(() => write(app.getFile()), 400); };
   // Signing in on purpose merges this browser's classes into the account; reopening the page doesn't.
   let justSignedIn = false;
   state.signIn = (email, pass) => { justSignedIn = true; return auth.signInWithEmailAndPassword(a, email, pass).catch(e => { justSignedIn = false; throw new Error(friendly(e)); }); };

@@ -125,7 +125,46 @@ function normalizeEvent(e) {
   return out;
 }
 
-const saveFile = () => ({ version: 1, events: S.events });
+/// The saved file; the settings in it are the ones that follow you to the Mac app and other browsers.
+const saveFile = () => ({ version: 1, events: S.events, settings: syncedSettings() });
+
+// Synced everywhere you sign in. Reminders and the sidebar stay per device (notifications and screen size differ).
+const SYNCED = ['appearance', 'weekStartsMonday', 'hourHeight', 'exactTimes', 'newClassMinutes', 'dimPast', 'resizeChangesTime', 'snapMinutes'];
+const VALID = {
+  appearance: v => ['light', 'dark', 'system'].includes(v),
+  weekStartsMonday: v => typeof v === 'boolean',
+  hourHeight: v => HOUR_STEPS.includes(v),
+  exactTimes: v => typeof v === 'boolean',
+  newClassMinutes: v => [30, 45, 60, 90, 120].includes(v),
+  dimPast: v => typeof v === 'boolean',
+  resizeChangesTime: v => typeof v === 'boolean',
+  snapMinutes: v => [5, 10, 15, 30].includes(v),
+};
+function syncedSettings() {
+  const out = {};
+  for (const k of SYNCED) out[k] = S.settings[k];
+  out.hidden = [...S.hidden].sort();
+  return out;
+}
+/// Settings that came from your account; returns whether anything changed.
+function applySyncedSettings(st) {
+  if (!st || typeof st !== 'object') return false;
+  let changed = false;
+  const wasMonday = S.settings.weekStartsMonday;
+  for (const k of SYNCED) {
+    if (k in st && VALID[k](st[k]) && S.settings[k] !== st[k]) { S.settings[k] = st[k]; changed = true; }
+  }
+  if (Array.isArray(st.hidden)) {
+    const h = st.hidden.map(String).sort();
+    if (JSON.stringify(h) !== JSON.stringify([...S.hidden].sort())) { S.hidden = new Set(h); LS.set('hidden', h); changed = true; }
+  }
+  if (changed) {
+    LS.set('settings', S.settings);
+    if (wasMonday !== S.settings.weekStartsMonday) { S.weekStart = startOfWeek(S.focusKey); mmMonth = null; }
+  }
+  return changed;
+}
+const pushSettings = () => window.HomeroomSync?.push(saveFile());
 
 /// Every change goes through here, so Undo can take it back and sync can send it.
 function change(fn) {
@@ -157,6 +196,7 @@ function redo() {
 function setSetting(k, v) {
   S.settings[k] = v;
   LS.set('settings', S.settings);
+  if (SYNCED.includes(k)) pushSettings();
 }
 
 // ---------- Queries ----------
@@ -519,7 +559,7 @@ function renderClassList() {
   el.querySelectorAll('[data-eye]').forEach(b => b.addEventListener('click', () => {
     const k = b.closest('.class-row').dataset.key;
     S.hidden.has(k) ? S.hidden.delete(k) : S.hidden.add(k);
-    LS.set('hidden', [...S.hidden]); render();
+    LS.set('hidden', [...S.hidden]); pushSettings(); render();
   }));
   el.querySelectorAll('[data-color]').forEach(b => b.addEventListener('click', ev => {
     ev.stopPropagation();
@@ -1263,9 +1303,11 @@ window.Homeroom = {
   /// Cloud classes arrived (from the Mac app or another browser).
   applyRemote(file) {
     const evs = (file.events || []).map(normalizeEvent).filter(Boolean);
-    if (JSON.stringify(evs) === JSON.stringify(S.events)) return;
+    const settingsChanged = applySyncedSettings(file.settings);
+    if (!settingsChanged && JSON.stringify(evs) === JSON.stringify(S.events)) return;
     S.events = evs;
     persist(true);
+    if (settingsChanged) renderSettings();
   },
   /// First sign-in on this device: keep classes from both sides.
   mergeRemote(file) {
@@ -1273,6 +1315,7 @@ window.Homeroom = {
     const ids = new Set(remote.map(e => e.id));
     const merged = remote.concat(S.events.filter(e => !ids.has(e.id)));
     S.events = merged;
+    applySyncedSettings(file.settings);
     LS.set('classes', saveFile());
     scheduleReminders(); render();
     return saveFile();

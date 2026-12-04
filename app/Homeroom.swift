@@ -441,6 +441,37 @@ struct Upcoming: Identifiable {
 private struct SaveFile: Codable {
     var version = 1
     var events: [ClassEvent]
+    /// Only in the copy kept in your account: the settings that follow you between the Mac and the web.
+    var settings: SyncedSettings? = nil
+}
+
+/// Settings that are the same everywhere you sign in. Reminders, the menu bar icon and the sidebar stay
+/// per device (they depend on that device's notifications and screen). Same names as the web version.
+struct SyncedSettings: Codable, Equatable {
+    var appearance: String?
+    var weekStartsMonday: Bool?
+    var hourHeight: Double?
+    var exactTimes: Bool?
+    var newClassMinutes: Int?
+    var dimPast: Bool?
+    var resizeChangesTime: Bool?
+    var snapMinutes: Int?
+    var hidden: [String]?
+
+    @MainActor static func current(_ model: AppModel) -> SyncedSettings {
+        let d = UserDefaults.standard
+        func flag(_ k: String, _ fallback: Bool) -> Bool { d.object(forKey: k) == nil ? fallback : d.bool(forKey: k) }
+        return SyncedSettings(
+            appearance: d.string(forKey: "appearance") ?? "light",
+            weekStartsMonday: d.bool(forKey: "weekStartsMonday"),
+            hourHeight: Double(model.hourHeight),
+            exactTimes: model.exactTimes,
+            newClassMinutes: d.integer(forKey: "newClassMinutes") > 0 ? d.integer(forKey: "newClassMinutes") : 60,
+            dimPast: flag("dimPast", true),
+            resizeChangesTime: flag("resizeChangesTime", true),
+            snapMinutes: d.integer(forKey: "snapMinutes") > 0 ? d.integer(forKey: "snapMinutes") : 15,
+            hidden: model.hidden.sorted())
+    }
 }
 
 enum Scope { case one, all }
@@ -474,7 +505,7 @@ final class AppModel: ObservableObject {
     weak var undoManager: UndoManager?
 
     private var loaded = false
-    private var applyingRemote = false
+    private(set) var applyingRemote = false
     private var timer: Timer?
     let fileURL: URL = {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -511,6 +542,24 @@ final class AppModel: ObservableObject {
         applyingRemote = false
         // Undo would otherwise step back over changes made somewhere else.
         undoManager?.removeAllActions()
+    }
+
+    /// Settings that came from your account. Unknown or odd values are skipped.
+    func applyRemoteSettings(_ s: SyncedSettings) {
+        applyingRemote = true
+        defer { applyingRemote = false }
+        let d = UserDefaults.standard
+        if let v = s.appearance, ["light", "dark", "system"].contains(v) { d.set(v, forKey: "appearance") }
+        if let v = s.weekStartsMonday, v != Day.weekStartsMonday { d.set(v, forKey: "weekStartsMonday"); realignWeek() }
+        if let v = s.hourHeight, let step = hourHeightSteps.first(where: { abs($0 - CGFloat(v)) < 0.5 }), step != hourHeight {
+            withAnimation(.snappy) { hourHeight = step }
+        }
+        if let v = s.exactTimes, v != exactTimes { withAnimation(.snappy) { exactTimes = v } }
+        if let v = s.newClassMinutes, [30, 45, 60, 90, 120].contains(v) { d.set(v, forKey: "newClassMinutes") }
+        if let v = s.dimPast { d.set(v, forKey: "dimPast") }
+        if let v = s.resizeChangesTime { d.set(v, forKey: "resizeChangesTime") }
+        if let v = s.snapMinutes, [5, 10, 15, 30].contains(v) { d.set(v, forKey: "snapMinutes") }
+        if let v = s.hidden, Set(v) != hidden { hidden = Set(v) }
     }
 
     /// When this Mac last saved the classes file.
@@ -2584,6 +2633,33 @@ final class CloudSync: ObservableObject {
         Task { await pull(launching: true) }
     }
 
+    /// The synced settings as last sent or taken in, to tell when one changes on this Mac.
+    private var lastSettings: SyncedSettings?
+    private var settingsObserver: NSObjectProtocol?
+
+    private func watchSettings() {
+        guard settingsObserver == nil, let model else { return }
+        lastSettings = SyncedSettings.current(model)
+        settingsObserver = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification,
+                                                                  object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.settingsMaybeChanged() }
+        }
+    }
+
+    private func settingsMaybeChanged() {
+        guard let model else { return }
+        let now = SyncedSettings.current(model)
+        guard now != lastSettings else { return }
+        lastSettings = now
+        if !model.applyingRemote { localChanged() }
+    }
+
+    private func applySettings(_ s: SyncedSettings?) {
+        guard let s, let model else { return }
+        model.applyRemoteSettings(s)
+        lastSettings = SyncedSettings.current(model)
+    }
+
     // MARK: Account
 
     func signIn(email: String, password: String) async throws {
@@ -2608,6 +2684,7 @@ final class CloudSync: ObservableObject {
         pushTask?.cancel()
         pollTimer?.invalidate(); pollTimer = nil
         if let o = activeObserver { NotificationCenter.default.removeObserver(o); activeObserver = nil }
+        if let o = settingsObserver { NotificationCenter.default.removeObserver(o); settingsObserver = nil }
         try? FileManager.default.removeItem(at: accountURL)
         account = nil; idToken = nil; lastSynced = nil
         email = nil; problem = nil; lastSync = nil
@@ -2633,7 +2710,9 @@ final class CloudSync: ObservableObject {
         merged += model.events.filter { !ids.contains($0.id) }
         lastSynced = remote?.raw
         model.applyRemote(merged)
-        if remote == nil || merged != remote?.events { await push() } else { lastSync = Date() }
+        applySettings(remote?.settings)
+        await push()
+        lastSync = Date()
         watch()
     }
 
@@ -2646,6 +2725,7 @@ final class CloudSync: ObservableObject {
     // MARK: Keeping in step
 
     private func watch() {
+        watchSettings()
         pollTimer?.invalidate()
         pollTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             Task { @MainActor in await self?.pull() }
@@ -2674,7 +2754,7 @@ final class CloudSync: ObservableObject {
 
     private func push() async {
         guard let model, let account,
-              let data = try? JSONEncoder().encode(SaveFile(events: model.events)),
+              let data = try? JSONEncoder().encode(SaveFile(events: model.events, settings: SyncedSettings.current(model))),
               let raw = String(data: data, encoding: .utf8), raw != lastSynced else { return }
         syncing = true
         defer { syncing = false }
@@ -2705,7 +2785,8 @@ final class CloudSync: ObservableObject {
             problem = nil
             lastSync = Date()
             guard remote.raw != lastSynced else { return }
-            if remote.events == model.events { lastSynced = remote.raw; return }
+            let sameSettings = remote.settings == nil || remote.settings == SyncedSettings.current(model)
+            if remote.events == model.events && sameSettings { lastSynced = remote.raw; return }
             // Just opened, and this Mac saved more recently than the account changed: this Mac's copy wins.
             if launching, let saved = model.savedAt, saved > remote.updated {
                 syncing = false
@@ -2714,6 +2795,7 @@ final class CloudSync: ObservableObject {
             }
             lastSynced = remote.raw
             model.applyRemote(remote.events)
+            applySettings(remote.settings)
         } catch {
             problem = error.localizedDescription
         }
@@ -2721,7 +2803,7 @@ final class CloudSync: ObservableObject {
 
     // MARK: Network
 
-    private struct Remote { let raw: String; let events: [ClassEvent]; let updated: Date }
+    private struct Remote { let raw: String; let events: [ClassEvent]; let settings: SyncedSettings?; let updated: Date }
 
     private func fetch() async throws -> Remote? {
         guard let account else { return nil }
@@ -2733,7 +2815,7 @@ final class CloudSync: ObservableObject {
         }
         let u = fields["updated"] as? [String: Any]
         let ms = Double(u?["integerValue"] as? String ?? "") ?? (u?["doubleValue"] as? Double) ?? 0
-        return Remote(raw: raw, events: file.events, updated: Date(timeIntervalSince1970: ms / 1000))
+        return Remote(raw: raw, events: file.events, settings: file.settings, updated: Date(timeIntervalSince1970: ms / 1000))
     }
 
     private func firestore(_ method: String, uid: String, body: [String: Any]?) async throws -> [String: Any]? {
