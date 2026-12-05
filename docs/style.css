@@ -88,6 +88,7 @@ input, textarea, select { font: inherit; color: var(--ink); }
 .cozy.primary:active:not(:disabled) { background: color-mix(in srgb, var(--btn, var(--accent)) 88%, #000); }
 .cozy:disabled { opacity: .45; cursor: default; }
 .cozy.danger { color: #d0453a; --btn: #d0453a; }
+.cozy.primary.danger { color: #fff; }
 
 /* ---------- Sidebar ---------- */
 

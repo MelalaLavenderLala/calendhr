@@ -58,6 +58,7 @@ const I = {
   video: '<rect x="2.3" y="5.3" width="10.7" height="9.4" rx="2.2"/><path d="M13 8.7l4.2-2.4v7.4L13 11.3"/>',
   link: '<path d="M8.6 11.4a3 3 0 0 0 4.2 0l2.7-2.7a3 3 0 0 0-4.2-4.2l-1.1 1.1"/><path d="M11.4 8.6a3 3 0 0 0-4.2 0l-2.7 2.7a3 3 0 0 0 4.2 4.2l1.1-1.1"/>',
   arrowUpRight: '<path d="M6 14 14 6M7.5 6H14v6.5"/>',
+  arrowCircle: '<circle cx="10" cy="10" r="7"/><path d="M6.8 10h6.2M10.5 7.4 13 10l-2.5 2.6"/>',
   xmark: '<path d="M5.5 5.5l9 9M14.5 5.5l-9 9"/>',
   repeat: '<path d="M15.6 10a5.6 5.6 0 1 1-1.7-4"/><path d="M14.4 2.8v3.6h-3.6"/>',
   warn: '<path d="M8.7 3.8a1.5 1.5 0 0 1 2.6 0l6 10.6a1.5 1.5 0 0 1-1.3 2.2H4a1.5 1.5 0 0 1-1.3-2.2z"/><path d="M10 8v3.6M10 14.2v.1"/>',
@@ -597,6 +598,7 @@ function renderClassList() {
     return `<div class="class-row ${hid ? 'hidden-class' : ''}" data-key="${esc(s.id)}">
       <button class="swatch" style="--c:${colorOf(s.colorIndex)}" data-color title="Change ${esc(s.name)}'s color" aria-label="Change ${esc(s.name)}'s color"></button>
       <span class="n">${esc(s.name)}</span><span class="s">${esc(s.schedule)}</span>
+      <button class="hover-btn eye" data-jump title="Jump to ${esc(s.name)}’s next class" aria-label="Jump to ${esc(s.name)}">${icon('arrowCircle')}</button>
       <button class="hover-btn eye" data-eye title="${hid ? 'Show' : 'Hide'} ${esc(s.name)} ${hid ? 'on' : 'from'} the calendar" aria-label="${hid ? 'Show' : 'Hide'} ${esc(s.name)}">${hid ? EYE_OFF : EYE}</button>
     </div>`;
   }).join('');
@@ -605,6 +607,7 @@ function renderClassList() {
     S.hidden.has(k) ? S.hidden.delete(k) : S.hidden.add(k);
     LS.set('hidden', [...S.hidden]); pushSettings(); render();
   }));
+  el.querySelectorAll('[data-jump]').forEach(b => b.addEventListener('click', () => jumpToClass(b.closest('.class-row').dataset.key)));
   el.querySelectorAll('[data-color]').forEach(b => b.addEventListener('click', ev => {
     ev.stopPropagation();
     const row = b.closest('.class-row'), k = row.dataset.key;
@@ -642,6 +645,29 @@ function scrollToFirstClass() {
   const starts = weekDays().flatMap(k => occurrences(k)).map(o => o.start);
   const h = starts.length ? clamp(Math.floor(Math.min(...starts) / 60) - 1, 0, 16) : 13;
   $('#grid-scroll').scrollTop = h * hh();
+}
+/// The class's next meeting from now, or its latest one if it has none ahead.
+function nearestOccurrence(key) {
+  const list = S.events.filter(e => eventKey(e) === key);
+  if (!list.length) return null;
+  const today = todayKey(), nm = nowMinutes();
+  for (let i = 0; i < 800; i++) {
+    const k = addDays(today, i);
+    const o = list.filter(e => occurs(e, k)).map(e => occ(e, k)).sort((a, b) => a.start - b.start)
+      .find(o => i > 0 || o.end > nm);
+    if (o) return o;
+  }
+  for (let i = 1; i < 800; i++) {
+    const k = addDays(today, -i);
+    const os = list.filter(e => occurs(e, k)).map(e => occ(e, k)).sort((a, b) => b.start - a.start);
+    if (os.length) return os[0];
+  }
+  return null;
+}
+function jumpToClass(key) {
+  if (S.hidden.has(key)) { S.hidden.delete(key); LS.set('hidden', [...S.hidden]); pushSettings(); }
+  const o = nearestOccurrence(key);
+  if (o) reveal(o); else render();
 }
 function reveal(o) {
   jump(o.day);

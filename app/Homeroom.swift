@@ -662,6 +662,31 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// The class's next meeting from now, or its latest one if it has none ahead.
+    func nearestOccurrence(ofClass key: String) -> Occurrence? {
+        let list = events.filter { $0.key == key }
+        guard !list.isEmpty else { return nil }
+        let now = Date(), today = Day.key(now)
+        let nowMin = Day.cal.component(.hour, from: now) * 60 + Day.cal.component(.minute, from: now)
+        for i in 0..<800 {
+            let k = Day.add(today, i)
+            let occs = list.filter { $0.occurs(on: k) }.map { Occurrence(event: $0, day: k) }.sorted { $0.start < $1.start }
+            if let o = occs.first(where: { i > 0 || $0.end > nowMin }) { return o }
+        }
+        for i in 1..<800 {
+            let k = Day.add(today, -i)
+            if let o = list.filter({ $0.occurs(on: k) }).map({ Occurrence(event: $0, day: k) }).max(by: { $0.start < $1.start }) { return o }
+        }
+        return nil
+    }
+
+    /// Shows a class on the calendar at its next meeting and opens its details.
+    func jumpTo(classKey key: String) {
+        if hidden.contains(key) { hidden.remove(key) }
+        guard let o = nearestOccurrence(ofClass: key) else { return }
+        reveal(o)
+    }
+
     // MARK: Queries
 
     func occurrences(on k: String, includeHidden: Bool = false) -> [Occurrence] {
@@ -2498,6 +2523,12 @@ struct ClassRow: View {
             Text(s.name).font(.system(size: 13)).foregroundStyle(Theme.ink).lineLimit(1)
             Spacer(minLength: 6)
             if hover || isHidden {
+                Button { model.jumpTo(classKey: s.id) } label: {
+                    Image(systemName: "arrow.right.circle").font(.system(size: 11))
+                }
+                .buttonStyle(HoverButtonStyle(padH: 4, padV: 2))
+                .foregroundStyle(Theme.inkSoft)
+                .help("Jump to \(s.name)’s next class")
                 Button { model.toggleHidden(s.id) } label: {
                     Image(systemName: isHidden ? "eye.slash" : "eye").font(.system(size: 11))
                 }
@@ -2521,6 +2552,7 @@ struct ClassRow: View {
                     Button(Theme.palette[i].name) { model.setColor(forClass: s.id, to: i) }
                 }
             }
+            Button("Jump to Next Class") { model.jumpTo(classKey: s.id) }
             Button(isHidden ? "Show on Calendar" : "Hide from Calendar") { model.toggleHidden(s.id) }
         }
     }
