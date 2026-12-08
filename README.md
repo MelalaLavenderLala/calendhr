@@ -25,6 +25,13 @@ with the same calendar. Sign in on both and they show the same classes.
 - **My classes**: hide a class with the eye button; right-click a class to change its color everywhere.
 - **Go**: ⌘T this week, ⌘[ and ⌘] previous and next week, or click a day in the month.
 
+## Homework, starting soon, importing, widget
+
+- **Homework**: add it with + under Homework in the sidebar, or type it into a class's details (it's then due at the next class). Click the circle to check it off. Homework syncs along with your classes.
+- **Starting soon**: from ten minutes before a class until ten minutes in, a band over the calendar shows the class with its Join button.
+- **Import a calendar**: File → Import Calendar… on the Mac (a .ics file or a calendar link, such as Google Calendar's “Secret address in iCal format”), or Settings → Your classes → Import Calendar… on the website (a .ics file). You pick which classes to add; all-day events and past events are left out.
+- **Widget** (Mac): right-click the desktop → Edit Widgets, search for Homeroom. It shows your next class with Join, what's later, and homework that's due.
+
 ## Settings (⌘, or the Settings button at the bottom of the sidebar)
 One page you can scroll through; the tabs on the left jump to each section.
 - **Account**: sign in (or create an account) to sync your classes with the website and other Macs.

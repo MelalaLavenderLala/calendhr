@@ -25,6 +25,54 @@ if ! swiftc -O -parse-as-library -swift-version 5 -target "$TARGET" \
   exit 1
 fi
 
+# The widget (desktop / Notification Center), packed inside the app.
+WIDGET="$APP/Contents/PlugIns/HomeroomWidget.appex"
+mkdir -p "$WIDGET/Contents/MacOS"
+if ! swiftc -O -parse-as-library -swift-version 5 -application-extension -target "$TARGET" \
+  -o "$WIDGET/Contents/MacOS/HomeroomWidget" app/HomeroomWidget.swift >> build.log 2>&1; then
+  grep -E "error:" build.log | head -20
+  echo
+  echo "Build failed (widget). Full details are in build.log"
+  rm -rf "$APP"
+  exit 1
+fi
+cat > "$WIDGET/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>HomeroomWidget</string>
+  <key>CFBundleDisplayName</key><string>Homeroom</string>
+  <key>CFBundleIdentifier</key><string>local.homeroom.calendar.widget</string>
+  <key>CFBundleExecutable</key><string>HomeroomWidget</string>
+  <key>CFBundlePackageType</key><string>XPC!</string>
+  <key>CFBundleShortVersionString</key><string>1.0</string>
+  <key>CFBundleVersion</key><string>1</string>
+  <key>LSMinimumSystemVersion</key><string>__MIN_MACOS__</string>
+  <key>NSExtension</key>
+  <dict>
+    <key>NSExtensionPointIdentifier</key><string>com.apple.widgetkit-extension</string>
+  </dict>
+</dict>
+</plist>
+PLIST
+plutil -replace LSMinimumSystemVersion -string "$MIN_MACOS" "$WIDGET/Contents/Info.plist"
+# Widgets must run in a sandbox; this one may only read Homeroom's own folder.
+ENT=$(mktemp)
+cat > "$ENT" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.app-sandbox</key><true/>
+  <key>com.apple.security.temporary-exception.files.home-relative-path.read-only</key>
+  <array><string>/Library/Application Support/Homeroom/</string></array>
+</dict>
+</plist>
+PLIST
+codesign --force --sign - --entitlements "$ENT" "$WIDGET" >> build.log 2>&1
+rm -f "$ENT"
+
 # App icon (drawn once, then reused)
 if [ ! -f app/AppIcon.icns ]; then
   TMP=$(mktemp -d)

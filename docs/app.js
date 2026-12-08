@@ -58,6 +58,8 @@ const I = {
   video: '<rect x="2.3" y="5.3" width="10.7" height="9.4" rx="2.2"/><path d="M13 8.7l4.2-2.4v7.4L13 11.3"/>',
   link: '<path d="M8.6 11.4a3 3 0 0 0 4.2 0l2.7-2.7a3 3 0 0 0-4.2-4.2l-1.1 1.1"/><path d="M11.4 8.6a3 3 0 0 0-4.2 0l-2.7 2.7a3 3 0 0 0 4.2 4.2l1.1-1.1"/>',
   arrowUpRight: '<path d="M6 14 14 6M7.5 6H14v6.5"/>',
+  circle: '<circle cx="10" cy="10" r="6.8"/>',
+  checkCircle: '<circle cx="10" cy="10" r="7.5" fill="currentColor" stroke="none"/><path d="M6.8 10.2l2.2 2.2 4.3-4.6" stroke="var(--paper)" stroke-width="1.8"/>',
   arrowCircle: '<circle cx="10" cy="10" r="7"/><path d="M6.8 10h6.2M10.5 7.4 13 10l-2.5 2.6"/>',
   xmark: '<path d="M5.5 5.5l9 9M14.5 5.5l-9 9"/>',
   repeat: '<path d="M15.6 10a5.6 5.6 0 1 1-1.7-4"/><path d="M14.4 2.8v3.6h-3.6"/>',
@@ -132,6 +134,8 @@ function evVars(i) {
 
 const S = {
   events: [],
+  homework: [],
+  dismissedBanners: new Set(),
   hidden: new Set(LS.get('hidden', [])),
   settings: Object.assign({}, DEFAULTS, LS.get('settings', {})),
   weekStart: null,
@@ -149,6 +153,7 @@ const S = {
 function loadLocal() {
   const f = LS.get('classes', null);
   S.events = f && Array.isArray(f.events) ? f.events.map(normalizeEvent).filter(Boolean) : [];
+  S.homework = f && Array.isArray(f.homework) ? f.homework.map(normalizeHomework).filter(Boolean) : [];
   if (f && JSON.stringify(f.events) !== JSON.stringify(S.events)) LS.set('classes', saveFile());  // keep fixed-up IDs stable
 }
 
@@ -171,7 +176,7 @@ function normalizeEvent(e) {
 }
 
 /// The saved file; the settings in it are the ones that follow you to the Mac app and other browsers.
-const saveFile = () => ({ version: 1, events: S.events, settings: syncedSettings() });
+const saveFile = () => ({ version: 1, events: S.events, homework: S.homework, settings: syncedSettings() });
 
 // Synced everywhere you sign in. Reminders and the sidebar stay per device (notifications and screen size differ).
 const SYNCED = ['appearance', 'weekStartsMonday', 'hourHeight', 'exactTimes', 'newClassMinutes', 'dimPast', 'resizeChangesTime', 'snapMinutes'];
@@ -212,8 +217,10 @@ function applySyncedSettings(st) {
 const pushSettings = () => window.HomeroomSync?.push(saveFile());
 
 /// Every change goes through here, so Undo can take it back and sync can send it.
+const snapshot = () => JSON.stringify({ e: S.events, h: S.homework });
+function restore(json) { const v = JSON.parse(json); S.events = v.e; S.homework = v.h; }
 function change(fn) {
-  S.undo.push(JSON.stringify(S.events));
+  S.undo.push(snapshot());
   if (S.undo.length > 60) S.undo.shift();
   S.redo = [];
   fn(S.events);
@@ -227,14 +234,14 @@ function persist(fromRemote = false) {
 }
 function undo() {
   if (!S.undo.length) return;
-  S.redo.push(JSON.stringify(S.events));
-  S.events = JSON.parse(S.undo.pop());
+  S.redo.push(snapshot());
+  restore(S.undo.pop());
   persist(); toast('Undone', false);
 }
 function redo() {
   if (!S.redo.length) return;
-  S.undo.push(JSON.stringify(S.events));
-  S.events = JSON.parse(S.redo.pop());
+  S.undo.push(snapshot());
+  restore(S.redo.pop());
   persist(); toast('Redone', false);
 }
 
@@ -391,6 +398,7 @@ function render() {
   applyTheme();
   $('#app').classList.toggle('no-sidebar', !S.settings.sidebar);
   renderTop();
+  renderSoon();
   renderDayHeader();
   renderGutter();
   renderGrid();
@@ -546,6 +554,7 @@ function renderSidebar() {
   upEl.querySelectorAll('[data-up]').forEach(b => b.addEventListener('click', () => reveal(up[+b.dataset.up])));
   upEl.querySelector('.next-card .name')?.addEventListener('click', () => reveal(up[0]));
 
+  renderHomework();
   renderMiniMonth();
   renderClassList();
 }
@@ -590,7 +599,8 @@ function renderClassList() {
   const list = classSummaries();
   const el = $('#classlist');
   if (!list.length) {
-    el.innerHTML = '<div class="section-label">Classes</div><div class="empty-note">Each class you add gets a row here. You can hide one for a while, or change its color.</div>';
+    el.innerHTML = '<div class="section-label">Classes</div><div class="empty-note">Each class you add gets a row here. You can hide one for a while, or change its color.</div><button class="hover-btn import-link">Import from a calendar…</button>';
+    el.querySelector('.import-link').onclick = importCalendar;
     return;
   }
   el.innerHTML = '<div class="section-label">Classes</div>' + list.map(s => {
@@ -607,6 +617,8 @@ function renderClassList() {
     S.hidden.has(k) ? S.hidden.delete(k) : S.hidden.add(k);
     LS.set('hidden', [...S.hidden]); pushSettings(); render();
   }));
+  el.insertAdjacentHTML('beforeend', '<button class="hover-btn import-link">Import from a calendar…</button>');
+  el.querySelector('.import-link').onclick = importCalendar;
   el.querySelectorAll('[data-jump]').forEach(b => b.addEventListener('click', () => jumpToClass(b.closest('.class-row').dataset.key)));
   el.querySelectorAll('[data-color]').forEach(b => b.addEventListener('click', ev => {
     ev.stopPropagation();
@@ -685,6 +697,7 @@ function renderPopover() {
   const card = p && $(`.ev[data-pid="${CSS.escape(p.id)}"]`);
   if (!p || !card) { pop.hidden = true; return; }
   const o = p.occ, e = o.event;
+  const typing = document.activeElement?.id === 'pop-hw-input', typed = $('#pop-hw-input')?.value || '';
   const links = e.links.map((l, i) => `<div class="link-row">
       <span class="li">${icon(isVideo(l) ? 'video' : 'link')}</span>
       <div class="lt"><div class="a">${esc(linkTitle(l))}</div><div class="b">${esc(linkHost(l))}</div></div>
@@ -703,8 +716,20 @@ function renderPopover() {
       <div class="soft">${esc(range(e.start, e.end))}  ·  ${esc(duration(e.end - e.start))}</div>
       ${e.repeatsWeekly ? `<div class="soft">${esc(repeatText(e))}</div>` : ''}</div>
     ${links ? `<div class="pop-links">${links}</div>` : ''}
-    ${e.notes ? `<div class="pop-notes">${linkify(e.notes)}</div>` : ''}`;
+    ${e.notes ? `<div class="pop-notes">${linkify(e.notes)}</div>` : ''}
+    ${popoverHomework(o)}`;
   pop.hidden = false;
+  const hwIn = $('#pop-hw-input');
+  hwIn.value = typed;
+  if (typing) hwIn.focus();
+  hwIn.addEventListener('keydown', ev => {
+    if (ev.key !== 'Enter' || !hwIn.value.trim()) return;
+    ev.preventDefault();
+    const title = hwIn.value.trim(); hwIn.value = '';
+    saveHomework({ id: validID(), title, classKey: eventKey(e), due: hwIn.dataset.due, done: false });
+    $('#pop-hw-input')?.focus();
+  });
+  wireHomework(pop);
   const r = card.getBoundingClientRect(), pw = pop.offsetWidth, ph = pop.offsetHeight;
   let left = r.right + 10;
   if (left + pw > innerWidth - 8) left = r.left - pw - 10;
@@ -1261,6 +1286,7 @@ function renderSettings() {
     </div></section>
     <section id="sec-backup"><h3>Your classes</h3><div class="group-box">
       ${srow('Backup', 'A copy of all your classes, links and notes. The Mac app opens the same file.', '<span style="display:flex;gap:8px"><button class="cozy small" id="s-export">Export…</button><button class="cozy small" id="s-import">Import…</button></span>')}
+      ${srow('Import a calendar', 'Add classes from Google Calendar, Apple Calendar or any .ics file.', '<button class="cozy small" id="s-ics">Import Calendar…</button>')}
     </div></section>`;
   pages.scrollTop = top;
 
@@ -1286,6 +1312,7 @@ function renderSettings() {
   };
   $('#s-export').onclick = exportBackup;
   $('#s-import').onclick = importBackup;
+  $('#s-ics').onclick = () => { closeSettings(); importCalendar(); };
 
   const val = id => $('#' + id)?.value.trim();
   const showErr = m => { const e = $('#acct-err'); if (e) { e.hidden = !m; e.textContent = m || ''; } };
@@ -1330,7 +1357,10 @@ function importBackup() {
       const f = JSON.parse(await inp.files[0].text());
       if (!f || !Array.isArray(f.events)) throw new Error();
       const evs = f.events.map(normalizeEvent).filter(Boolean);
-      change(list => { list.splice(0, list.length, ...evs); });
+      change(list => {
+        list.splice(0, list.length, ...evs);
+        if (Array.isArray(f.homework)) S.homework = f.homework.map(normalizeHomework).filter(Boolean);
+      });
       toast(`Imported ${evs.length} classes`);
     } catch { toast("That file isn't a Homeroom backup.", false); }
   };
@@ -1354,6 +1384,366 @@ function scheduleReminders() {
   }
 }
 
+// ---------- Homework ----------
+
+function normalizeHomework(h) {
+  if (!h || typeof h.title !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(h.due || '')) return null;
+  return { id: validID(h.id), title: h.title, classKey: String(h.classKey || ''), due: h.due, done: !!h.done };
+}
+const className = key => S.events.find(e => eventKey(e) === key)?.name;
+const classColor = key => { const e = S.events.find(x => eventKey(x) === key); return e ? colorOf(e.colorIndex) : 'var(--ink-soft)'; };
+
+/// The first day after `day` that the class meets, within the next few months.
+function nextMeetingDay(key, day) {
+  const list = S.events.filter(e => eventKey(e) === key);
+  if (!list.length) return null;
+  for (let i = 1; i <= 120; i++) { const k = addDays(day, i); if (list.some(e => occurs(e, k))) return k; }
+  return null;
+}
+function dueText(due, today) {
+  if (due < today) return { text: 'Was due ' + fmt(dateOf(due), { month: 'short', day: 'numeric' }), urgent: true };
+  if (due === today) return { text: 'Due today', urgent: true };
+  if (due === addDays(today, 1)) return { text: 'Due tomorrow', urgent: false };
+  if (due <= addDays(today, 6)) return { text: 'Due ' + fmt(dateOf(due), { weekday: 'long' }), urgent: false };
+  return { text: 'Due ' + fmt(dateOf(due), { weekday: 'short', month: 'short', day: 'numeric' }), urgent: false };
+}
+function homeworkList(today) {
+  const open = S.homework.filter(h => !h.done).sort((a, b) => a.due.localeCompare(b.due) || a.title.localeCompare(b.title));
+  const done = S.homework.filter(h => h.done && h.due >= today).sort((a, b) => a.due.localeCompare(b.due));
+  return open.concat(done);
+}
+function hwRow(h, today, compact = false) {
+  const d = dueText(h.due, today), name = className(h.classKey);
+  return `<div class="hw-row ${h.done ? 'done' : ''}" data-hw="${esc(h.id)}" style="--c:${classColor(h.classKey)}">
+    <button class="hw-check" data-hw-toggle title="${h.done ? 'Mark as not done' : 'Mark as done'}" aria-label="${h.done ? 'Mark as not done' : 'Mark as done'}: ${esc(h.title)}" aria-pressed="${h.done}">${icon(h.done ? 'checkCircle' : 'circle')}</button>
+    <button class="hw-body" data-hw-edit title="Edit">
+      <span class="t">${esc(h.title)}</span>
+      <span class="s">${!compact && name ? esc(name) + ' · ' : ''}<span class="${!h.done && d.urgent ? 'urgent' : ''}">${esc(d.text)}</span></span>
+    </button>
+  </div>`;
+}
+function wireHomework(el) {
+  el.querySelectorAll('[data-hw-toggle]').forEach(b => b.onclick = ev => {
+    ev.stopPropagation();
+    const id = b.closest('[data-hw]').dataset.hw;
+    change(() => { const h = S.homework.find(x => x.id === id); if (h) h.done = !h.done; });
+  });
+  el.querySelectorAll('[data-hw-edit]').forEach(b => b.onclick = ev => {
+    ev.stopPropagation();
+    const h = S.homework.find(x => x.id === b.closest('[data-hw]').dataset.hw);
+    if (h) homeworkForm(h, false);
+  });
+}
+function renderHomework() {
+  const today = todayKey(), items = homeworkList(today);
+  const el = $('#homework');
+  el.innerHTML = `<div class="section-label hw-head">Homework
+      <button class="hover-btn" id="hw-add" title="Add homework" aria-label="Add homework">${icon('plus')}</button></div>
+    ${items.length ? items.map(h => hwRow(h, today)).join('') : '<div class="empty-note">Nothing due. Add homework with +, or from a class’s details.</div>'}`;
+  $('#hw-add').onclick = () => homeworkForm({ id: validID(), title: '', classKey: '', due: addDays(today, 1), done: false }, true);
+  wireHomework(el);
+}
+function saveHomework(h) {
+  const title = h.title.trim();
+  if (!title) return;
+  change(() => {
+    const i = S.homework.findIndex(x => x.id === h.id);
+    const item = { ...h, title };
+    if (i >= 0) S.homework[i] = item; else S.homework.push(item);
+  });
+}
+function deleteHomework(id) {
+  const h = S.homework.find(x => x.id === id);
+  change(() => { S.homework = S.homework.filter(x => x.id !== id); });
+  toast(`Deleted ${h ? h.title : 'homework'}`);
+}
+function homeworkForm(h, isNew) {
+  const item = { ...h };
+  const el = document.createElement('div');
+  el.className = 'backdrop';
+  const classes = classSummaries();
+  el.innerHTML = `<div class="card dialog hw-form" role="dialog" aria-modal="true" aria-label="${isNew ? 'New homework' : 'Edit homework'}">
+    <h3>${isNew ? 'New homework' : 'Edit homework'}</h3>
+    <input type="text" id="hw-title" placeholder="What's due?" value="${esc(item.title)}" autocomplete="off">
+    <div class="hw-fields">
+      <label for="hw-class">Class</label>
+      <select id="hw-class"><option value="">No class</option>${classes.map(c => `<option value="${esc(c.id)}" ${c.id === item.classKey ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
+      <label for="hw-due">Due</label>
+      <input type="date" id="hw-due" value="${item.due}">
+    </div>
+    <div class="hw-acts">
+      ${isNew ? '' : '<button class="hover-btn danger" data-del>Delete</button>'}
+      <span class="spacer"></span>
+      <button class="cozy" data-cancel>Cancel</button>
+      <button class="cozy primary" data-save>${isNew ? 'Add' : 'Save'}</button>
+    </div></div>`;
+  const close = () => { el.remove(); document.removeEventListener('keydown', onKey, true); };
+  const save = () => {
+    item.title = $('#hw-title').value; item.classKey = $('#hw-class').value;
+    const due = $('#hw-due').value; if (/^\d{4}-\d{2}-\d{2}$/.test(due)) item.due = due;
+    if (!item.title.trim()) { $('#hw-title').focus(); return; }
+    close(); saveHomework(item);
+  };
+  const onKey = e => {
+    if (e.key === 'Escape') { e.stopPropagation(); close(); }
+    else if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); e.stopPropagation(); save(); }
+  };
+  document.addEventListener('keydown', onKey, true);
+  el.addEventListener('click', e => {
+    if (e.target === el || e.target.closest('[data-cancel]')) return close();
+    if (e.target.closest('[data-save]')) return save();
+    if (e.target.closest('[data-del]')) { close(); deleteHomework(item.id); }
+  });
+  $('#overlay-root').appendChild(el);
+  // A new item for a class is due at that class's next meeting.
+  if (isNew) $('#hw-class').onchange = () => {
+    const d = nextMeetingDay($('#hw-class').value, todayKey());
+    if (d) $('#hw-due').value = d;
+  };
+  $('#hw-title').focus();
+}
+/// In a class's details: what's due for it, and a line to add more (due at the next class).
+function popoverHomework(o) {
+  const key = eventKey(o.event), today = todayKey();
+  const items = S.homework.filter(h => h.classKey === key && (!h.done || h.due >= today))
+    .sort((a, b) => (a.done - b.done) || a.due.localeCompare(b.due));
+  const next = nextMeetingDay(key, o.day) || addDays(o.day, 7);
+  const when = dueText(next, today).text.replace(/^Due /, '');
+  return `<div class="pop-hw"><div class="section-label">Homework</div>
+    ${items.map(h => hwRow(h, today, true)).join('')}
+    <div class="hw-add-line">${icon('plus')}<input type="text" id="pop-hw-input" data-due="${next}" placeholder="Add homework due ${esc(when)}" autocomplete="off"></div></div>`;
+}
+
+// ---------- Starting soon ----------
+
+/// A band over the calendar from ten minutes before a class until ten minutes into it, with Join right there.
+function renderSoon() {
+  const now = new Date();
+  const u = upcoming(now, 4).find(o => {
+    const m = (o.startDate - now) / 60000;
+    return m <= 10 && m > -10 && !S.dismissedBanners.has(o.id);
+  });
+  const el = $('#soon');
+  if (!u) { if (el.innerHTML) el.innerHTML = ''; el.hidden = true; return; }
+  const e = u.event, secs = Math.round((u.startDate - now) / 1000), link = e.links[0];
+  const status = secs > 60 ? `Starts in ${Math.max(1, Math.round(secs / 60))} min · ${range(e.start, e.end)}`
+    : secs > -60 ? `Starting now · ${range(e.start, e.end)}`
+    : `Started ${Math.floor(-secs / 60)} min ago · until ${clock(e.end)}`;
+  el.hidden = false;
+  const fresh = el.dataset.id !== u.id;
+  const html = `<div class="soon-band ${fresh ? 'fresh' : ''}" style="${evVars(e.colorIndex)}">
+    <span class="soon-ico">${icon('bell')}</span>
+    <div class="soon-text"><div class="n">${esc(e.name)}</div><div class="s">${esc(status)}</div></div>
+    <button class="cozy small soon-details" style="--btn:${colorOf(e.colorIndex)}">Details</button>
+    ${link ? `<button class="cozy small primary soon-join" style="--btn:${colorOf(e.colorIndex)}" title="${esc(link.url)}">${icon(isVideo(link) ? 'video' : 'arrowUpRight')}${isVideo(link) ? 'Join class' : 'Open link'}</button>` : ''}
+    <button class="hover-btn soon-x" title="Hide this" aria-label="Hide this">${icon('xmark')}</button></div>`;
+  if (el.dataset.html === html) return;
+  el.dataset.html = html;
+  el.dataset.id = u.id;
+  el.innerHTML = html;
+  el.querySelector('.soon-details').onclick = () => reveal(u);
+  el.querySelector('.soon-join')?.addEventListener('click', () => openLink(link));
+  el.querySelector('.soon-x').onclick = () => { S.dismissedBanners.add(u.id); renderSoon(); };
+}
+
+// ---------- Calendar import (.ics) ----------
+
+/// Reads .ics calendars (Google, Apple, Outlook): one-off and weekly events from today on become classes.
+function parseICS(text) {
+  const lines = [];
+  for (const raw of text.replace(/\r\n?/g, '\n').split('\n')) {
+    if ((raw.startsWith(' ') || raw.startsWith('\t')) && lines.length) lines[lines.length - 1] += raw.slice(1);
+    else lines.push(raw);
+  }
+  const blocks = [];
+  let cur = null, nested = 0;
+  for (const l of lines) {
+    const up = l.toUpperCase();
+    if (up === 'BEGIN:VEVENT') { cur = []; nested = 0; continue; }
+    if (up === 'END:VEVENT') { if (cur) blocks.push(cur); cur = null; continue; }
+    if (!cur) continue;
+    if (up.startsWith('BEGIN:')) { nested++; continue; }
+    if (up.startsWith('END:')) { nested--; continue; }
+    if (nested) continue;
+    const p = icsProp(l); if (p) cur.push(p);
+  }
+  const today = todayKey(), items = [];
+  let skipped = 0;
+  const colorFor = new Map(S.events.map(e => [eventKey(e), e.colorIndex]));
+  const used = new Set(S.events.map(e => ((e.colorIndex % PALETTE.length) + PALETTE.length) % PALETTE.length));
+  for (const b of blocks) {
+    const first = n => b.find(p => p.name === n);
+    if (first('RECURRENCE-ID')) continue;
+    if ((first('STATUS')?.value || '').toUpperCase() === 'CANCELLED') continue;
+    const ds = first('DTSTART') && icsDate(first('DTSTART'));
+    if (!ds) { skipped++; continue; }
+    let endMs = null;
+    const de = first('DTEND') && icsDate(first('DTEND'));
+    if (de) endMs = de.ms;
+    else if (first('DURATION')) { const s = icsDuration(first('DURATION').value); if (s) endMs = ds.ms + s * 1000; }
+    if (!endMs || endMs <= ds.ms) endMs = ds.ms + 3600000;
+    const mins = Math.round((endMs - ds.ms) / 60000);
+    if (mins > 1440) { skipped++; continue; }
+    const start = new Date(ds.ms), dayKey = keyOf(start), startMin = start.getHours() * 60 + start.getMinutes();
+    const name = icsUnescape(first('SUMMARY')?.value || '').trim() || 'Untitled';
+    const e = { id: validID(), name, topic: '', colorIndex: 0, date: dayKey, start: startMin, end: startMin + mins,
+      repeatsWeekly: false, weekdays: [], exceptions: [], links: [], notes: '' };
+    const rr = first('RRULE');
+    if (rr) {
+      const r = {};
+      for (const part of rr.value.split(';')) { const [k, v] = part.split('='); if (v !== undefined) r[k.toUpperCase()] = v; }
+      const freq = (r.FREQ || '').toUpperCase();
+      if (!['WEEKLY', 'DAILY'].includes(freq) || Number(r.INTERVAL || 1) !== 1) { skipped++; continue; }
+      // BYDAY is in the calendar's own time zone; move it if the start lands on another day here.
+      const shift = weekday(dayKey) - ds.srcWeekday;
+      const codes = { SU: 1, MO: 2, TU: 3, WE: 4, TH: 5, FR: 6, SA: 7 };
+      let days = (r.BYDAY || '').split(',').map(x => codes[x.slice(-2).toUpperCase()]).filter(Boolean);
+      if (!days.length) days = freq === 'DAILY' ? [1, 2, 3, 4, 5, 6, 7] : [ds.srcWeekday];
+      e.weekdays = [...new Set(days.map(d => ((d - 1 + shift) % 7 + 7) % 7 + 1))].sort();
+      e.repeatsWeekly = true;
+      const u = r.UNTIL && icsDate({ name: 'UNTIL', params: {}, value: r.UNTIL });
+      if (u) e.until = keyOf(new Date(u.ms));
+      else if (r.COUNT) e.until = addDays(dayKey, Math.ceil(Number(r.COUNT) / e.weekdays.length) * 7 - 1);
+      for (const ex of b.filter(p => p.name === 'EXDATE')) {
+        for (const v of ex.value.split(',')) { const d = icsDate({ name: 'EXDATE', params: ex.params, value: v }); if (d) e.exceptions.push(keyOf(new Date(d.ms))); }
+      }
+      if (e.until && e.until < today) continue;
+    } else if (dayKey < today) continue;
+
+    if (S.events.some(x => eventKey(x) === eventKey(e) && x.date === e.date && x.start === e.start)) continue;
+
+    const desc = icsUnescape(first('DESCRIPTION')?.value || '');
+    const urls = [first('URL')?.value || '', icsUnescape(first('LOCATION')?.value || ''), desc]
+      .flatMap(t => t.match(/https?:\/\/[^\s<>"')\]]+/g) || []);
+    const links = [...new Set(urls)].map(u => ({ id: validID(), label: '', url: u }));
+    e.links = links.filter(isVideo).concat(links.filter(l => !isVideo(l))).slice(0, 4);
+    e.notes = desc.trim().slice(0, 1500);
+    const k = eventKey(e);
+    if (colorFor.has(k)) e.colorIndex = colorFor.get(k);
+    else {
+      let c = PALETTE.findIndex((_, i) => !used.has(i)); if (c < 0) c = colorFor.size % PALETTE.length;
+      used.add(c); colorFor.set(k, c); e.colorIndex = c;
+    }
+    items.push({ event: e, include: true, summary: `${e.repeatsWeekly ? repeatText(e) : shortDay(e.date)} · ${clock(e.start)}` });
+  }
+  items.sort((a, b) => a.event.name.toLowerCase().localeCompare(b.event.name.toLowerCase()) || a.event.date.localeCompare(b.event.date));
+  return { items, skipped };
+}
+function icsProp(line) {
+  let q = false, c = -1;
+  for (let i = 0; i < line.length; i++) { if (line[i] === '"') q = !q; if (line[i] === ':' && !q) { c = i; break; } }
+  if (c < 0) return null;
+  const head = line.slice(0, c).split(';'), params = {};
+  for (const p of head.slice(1)) { const j = p.indexOf('='); if (j > 0) params[p.slice(0, j).toUpperCase()] = p.slice(j + 1).replace(/^"|"$/g, ''); }
+  return { name: head[0].toUpperCase(), params, value: line.slice(c + 1) };
+}
+/// A date-time as ms, with its weekday where it was written. All-day dates return null (they aren't classes).
+function icsDate(p) {
+  let v = p.value.trim();
+  if ((p.params.VALUE || '').toUpperCase() === 'DATE' || v.length === 8) {
+    if (!(p.name === 'UNTIL' || p.name === 'EXDATE') || v.length !== 8) return null;
+    v += 'T120000';
+  }
+  const m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(Z?)/.exec(v);
+  if (!m) return null;
+  const [y, mo, d, h, mi, s] = m.slice(1, 7).map(Number);
+  const srcWeekday = new Date(Date.UTC(y, mo - 1, d)).getUTCDay() + 1;
+  if (m[7]) return { ms: Date.UTC(y, mo - 1, d, h, mi, s), srcWeekday };
+  const tz = p.params.TZID;
+  if (tz) {
+    try {
+      const guess = Date.UTC(y, mo - 1, d, h, mi, s);
+      let ms = guess - tzOffset(tz, guess);
+      const off2 = tzOffset(tz, ms);
+      ms = guess - off2;
+      return { ms, srcWeekday };
+    } catch {}
+  }
+  return { ms: new Date(y, mo - 1, d, h, mi, s).getTime(), srcWeekday };
+}
+function tzOffset(tz, ms) {
+  const f = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const p = Object.fromEntries(f.formatToParts(new Date(ms)).map(x => [x.type, x.value]));
+  return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute, +p.second) - Math.floor(ms / 1000) * 1000;
+}
+function icsDuration(s) {
+  let total = 0, num = '', sawT = false;
+  for (const ch of s.toUpperCase()) {
+    if (/\d/.test(ch)) { num += ch; continue; }
+    const n = Number(num) || 0; num = '';
+    if (ch === 'W') total += n * 604800; else if (ch === 'D') total += n * 86400; else if (ch === 'T') sawT = true;
+    else if (ch === 'H') total += n * 3600; else if (ch === 'M') total += sawT ? n * 60 : n * 2592000; else if (ch === 'S') total += n;
+  }
+  return total || null;
+}
+const icsUnescape = s => s.replace(/\\n/gi, '\n').replace(/\\,/g, ',').replace(/\;/g, ';').replace(/\\\\/g, '\\');
+
+function importCalendar() {
+  const el = document.createElement('div');
+  el.className = 'backdrop';
+  const close = () => { el.remove(); document.removeEventListener('keydown', onKey, true); };
+  const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+  document.addEventListener('keydown', onKey, true);
+  let preview = null;
+  const draw = () => {
+    if (!preview) {
+      el.innerHTML = `<div class="card dialog import-card" role="dialog" aria-modal="true" aria-label="Import a calendar">
+        <h3>Import a calendar</h3>
+        <p>Bring classes in from Google Calendar, Apple Calendar, Outlook or any .ics file. You’ll pick which ones to add.</p>
+        <button class="cozy primary" data-pick>Choose a .ics File…</button>
+        <p class="hint">Apple Calendar: File → Export. Google Calendar: Settings → your calendar → open the “Secret address in iCal format” link to download it. The Mac app can also read that link directly.</p>
+        <div class="hw-acts"><span class="spacer"></span><button class="cozy" data-cancel>Cancel</button></div></div>`;
+      return;
+    }
+    const n = preview.items.filter(i => i.include).length, all = n === preview.items.length;
+    el.innerHTML = `<div class="card dialog import-card" role="dialog" aria-modal="true" aria-label="Pick classes to add">
+      <h3>Pick classes to add</h3>
+      <div class="imp-sub"><span>${preview.items.length} found in ${esc(preview.source)}${preview.skipped ? ` · ${preview.skipped} all-day or unusual events left out` : ''}</span>
+        <button class="hover-btn" data-all>${all ? 'Select None' : 'Select All'}</button></div>
+      <div class="imp-list">${preview.items.map((it, i) => `<button class="imp-row" data-i="${i}" aria-pressed="${it.include}">
+        <span class="box">${it.include ? icon('check', 'bold') : ''}</span>
+        <span class="dot" style="--c:${colorOf(it.event.colorIndex)}"></span>
+        <span class="txt"><span class="n">${esc(it.event.name)}</span><span class="s">${esc(it.summary)}</span></span>
+        ${it.event.links.length ? `<span class="li">${icon(isVideo(it.event.links[0]) ? 'video' : 'link')}</span>` : ''}</button>`).join('')}</div>
+      <div class="hw-acts"><button class="hover-btn" data-back>Back</button><span class="spacer"></span>
+        <button class="cozy" data-cancel>Cancel</button>
+        <button class="cozy primary" data-add ${n ? '' : 'disabled'}>${n ? `Add ${n} ${n === 1 ? 'Class' : 'Classes'}` : 'Add Classes'}</button></div></div>`;
+  };
+  el.addEventListener('click', e => {
+    if (e.target === el || e.target.closest('[data-cancel]')) return close();
+    if (e.target.closest('[data-pick]')) {
+      const inp = document.createElement('input');
+      inp.type = 'file'; inp.accept = '.ics,text/calendar';
+      inp.onchange = async () => {
+        const f = inp.files[0]; if (!f) return;
+        const text = await f.text();
+        if (!text.includes('BEGIN:VCALENDAR')) { toast("That file isn't a calendar (.ics).", false); return; }
+        const r = parseICS(text);
+        if (!r.items.length) { toast(`No new classes from today on in ${f.name}.`, false); return; }
+        preview = { source: f.name, ...r }; draw();
+      };
+      inp.click();
+      return;
+    }
+    if (!preview) return;
+    const row = e.target.closest('[data-i]');
+    if (row) { const it = preview.items[+row.dataset.i]; it.include = !it.include; draw(); return; }
+    if (e.target.closest('[data-all]')) { const all = preview.items.every(i => i.include); preview.items.forEach(i => i.include = !all); draw(); return; }
+    if (e.target.closest('[data-back]')) { preview = null; draw(); return; }
+    if (e.target.closest('[data-add]')) {
+      const add = preview.items.filter(i => i.include).map(i => i.event);
+      close();
+      if (!add.length) return;
+      change(evs => evs.push(...add));
+      toast(`Added ${add.length} ${add.length === 1 ? 'class' : 'classes'} from ${preview.source}`);
+      const firstDay = add.map(x => x.date).sort()[0];
+      jump(firstDay > todayKey() ? firstDay : todayKey());
+    }
+  });
+  draw();
+  $('#overlay-root').appendChild(el);
+}
+
 // ---------- Sync hooks (used by sync.js) ----------
 
 window.Homeroom = {
@@ -1361,9 +1751,11 @@ window.Homeroom = {
   /// Cloud classes arrived (from the Mac app or another browser).
   applyRemote(file) {
     const evs = (file.events || []).map(normalizeEvent).filter(Boolean);
+    const hw = Array.isArray(file.homework) ? file.homework.map(normalizeHomework).filter(Boolean) : S.homework;
     const settingsChanged = applySyncedSettings(file.settings);
-    if (!settingsChanged && JSON.stringify(evs) === JSON.stringify(S.events)) return;
+    if (!settingsChanged && JSON.stringify(evs) === JSON.stringify(S.events) && JSON.stringify(hw) === JSON.stringify(S.homework)) return;
     S.events = evs;
+    S.homework = hw;
     persist(true);
     if (settingsChanged) renderSettings();
   },
@@ -1373,6 +1765,9 @@ window.Homeroom = {
     const ids = new Set(remote.map(e => e.id));
     const merged = remote.concat(S.events.filter(e => !ids.has(e.id)));
     S.events = merged;
+    const rhw = (Array.isArray(file.homework) ? file.homework : []).map(normalizeHomework).filter(Boolean);
+    const hwIDs = new Set(rhw.map(h => h.id));
+    S.homework = rhw.concat(S.homework.filter(h => !hwIDs.has(h.id)));
     applySyncedSettings(file.settings);
     LS.set('classes', saveFile());
     scheduleReminders(); render();
@@ -1461,6 +1856,7 @@ function init() {
   // Keep "now", the greeting and Up next current.
   setInterval(() => { if (!S.drag && !S.editor) { renderGutter(); renderSidebar(); renderGrid(); if (S.popoverId) renderPopover(); } }, 30000);
   setInterval(scheduleReminders, 3600000);
+  setInterval(() => { if (!S.drag) renderSoon(); }, 5000);
 }
 
 init();

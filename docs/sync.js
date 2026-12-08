@@ -83,7 +83,7 @@ async function start() {
       if (justSignedIn || !remote) {
         // Keep the classes from both sides: what's in the account plus anything only in this browser.
         const merged = app.mergeRemote(remote || { events: [] });
-        if (!remote || JSON.stringify(merged.events) !== JSON.stringify(remote.events || [])) await write(merged);
+        if (!remote || JSON.stringify([merged.events, merged.homework]) !== JSON.stringify([remote.events || [], remote.homework || []])) await write(merged);
         else lastSent = snap.data().data;
       } else {
         lastSent = snap.data().data;

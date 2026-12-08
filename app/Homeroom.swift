@@ -5,6 +5,7 @@ import SwiftUI
 import AppKit
 import UserNotifications
 import UniformTypeIdentifiers
+import WidgetKit
 
 // MARK: - App
 
@@ -27,6 +28,8 @@ struct HomeroomApp: App {
             CommandGroup(replacing: .importExport) {
                 Button("Export Backup…") { model.exportBackup() }
                 Button("Import Backup…") { model.importBackup() }
+                Divider()
+                Button("Import Calendar…") { model.showingImport = true }
             }
             CommandMenu("Go") {
                 Button("Today") { model.goToday() }.keyboardShortcut("t")
@@ -438,9 +441,31 @@ struct Upcoming: Identifiable {
     var end: Date { occ.endDate }
 }
 
+/// Something due for a class. Same fields as the web version.
+struct Homework: Codable, Hashable, Identifiable {
+    var id = UUID()
+    var title: String
+    var classKey = ""       // the class it's for (its name, lowercased); empty when it isn't for one class
+    var due: String         // yyyy-MM-dd
+    var done = false
+
+    init(title: String, classKey: String = "", due: String, done: Bool = false) {
+        self.title = title; self.classKey = classKey; self.due = due; self.done = done
+    }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = (try? c.decode(UUID.self, forKey: .id)) ?? UUID()
+        title = (try? c.decode(String.self, forKey: .title)) ?? ""
+        classKey = (try? c.decode(String.self, forKey: .classKey)) ?? ""
+        due = (try? c.decode(String.self, forKey: .due)) ?? Day.key(Date())
+        done = (try? c.decode(Bool.self, forKey: .done)) ?? false
+    }
+}
+
 private struct SaveFile: Codable {
     var version = 1
     var events: [ClassEvent]
+    var homework: [Homework]? = nil
     /// Only in the copy kept in your account: the settings that follow you between the Mac and the web.
     var settings: SyncedSettings? = nil
 }
@@ -487,6 +512,17 @@ final class AppModel: ObservableObject {
             if !applyingRemote { CloudSync.shared.localChanged() }
         }
     }
+    @Published var homework: [Homework] = [] {
+        didSet {
+            guard loaded else { return }
+            save()
+            if !applyingRemote { CloudSync.shared.localChanged() }
+        }
+    }
+    /// Starting-soon banners you closed, so they stay closed.
+    @Published var dismissedBanners: Set<String> = []
+    @Published var importPreview: ImportPreview?
+    @Published var showingImport = false
     @Published var hidden: Set<String> = [] {
         didSet { UserDefaults.standard.set(Array(hidden), forKey: "hiddenClasses") }
     }
@@ -518,6 +554,7 @@ final class AppModel: ObservableObject {
         UserDefaults.standard.register(defaults: ["reminderMinutes": 5, "showMenuBar": true, "appearance": "light"])
         if let data = try? Data(contentsOf: fileURL), let file = try? JSONDecoder().decode(SaveFile.self, from: data) {
             events = file.events
+            homework = file.homework ?? []
         }
         hidden = Set(UserDefaults.standard.stringArray(forKey: "hiddenClasses") ?? [])
         let savedHeight = UserDefaults.standard.double(forKey: "hourHeight")
@@ -535,10 +572,14 @@ final class AppModel: ObservableObject {
     }
 
     /// Classes that came from your account (changed in the web version or on another Mac).
-    func applyRemote(_ remote: [ClassEvent]) {
-        guard remote != events else { return }
+    func applyRemote(_ remote: [ClassEvent], homework hw: [Homework]? = nil) {
+        let newHomework = hw ?? homework
+        guard remote != events || newHomework != homework else { return }
         applyingRemote = true
-        withAnimation(.snappy) { events = remote }
+        withAnimation(.snappy) {
+            if remote != events { events = remote }
+            if newHomework != homework { homework = newHomework }
+        }
         applyingRemote = false
         // Undo would otherwise step back over changes made somewhere else.
         undoManager?.removeAllActions()
@@ -571,8 +612,9 @@ final class AppModel: ObservableObject {
 
     private func save() {
         do {
-            let data = try JSONEncoder().encode(SaveFile(events: events))
+            let data = try JSONEncoder().encode(SaveFile(events: events, homework: homework))
             try data.write(to: fileURL, options: .atomic)
+            WidgetCenter.shared.reloadAllTimelines()
         } catch {
             showToast("Couldn't save your classes: \(error.localizedDescription)", undoable: false)
         }
@@ -938,6 +980,62 @@ final class AppModel: ObservableObject {
         withAnimation(.snappy) { if hidden.contains(key) { hidden.remove(key) } else { hidden.insert(key) } }
     }
 
+    // MARK: Homework
+
+    func className(_ key: String) -> String? { events.first { $0.key == key }?.name }
+    func classColorIndex(_ key: String) -> Int? { events.first { $0.key == key }?.colorIndex }
+
+    /// The first day after `day` that the class meets, if it meets again in the next few months.
+    func nextMeetingDay(ofClass key: String, after day: String) -> String? {
+        let list = events.filter { $0.key == key }
+        guard !list.isEmpty else { return nil }
+        for i in 1...120 {
+            let k = Day.add(day, i)
+            if list.contains(where: { $0.occurs(on: k) }) { return k }
+        }
+        return nil
+    }
+
+    /// What the sidebar lists: everything not done, then what you finished that's due today or later.
+    func homeworkList(today: String) -> [Homework] {
+        let open = homework.filter { !$0.done }.sorted { ($0.due, $0.title) < ($1.due, $1.title) }
+        let done = homework.filter { $0.done && $0.due >= today }.sorted { $0.due < $1.due }
+        return open + done
+    }
+
+    func changeHomework(_ action: String, _ body: (inout [Homework]) -> Void) {
+        let before = homework
+        withAnimation(.snappy) { body(&homework) }
+        registerHomeworkUndo(before: before, action: action)
+    }
+    private func registerHomeworkUndo(before: [Homework], action: String) {
+        guard let um = undoManager else { return }
+        um.registerUndo(withTarget: self) { model in
+            let current = model.homework
+            withAnimation(.snappy) { model.homework = before }
+            model.registerHomeworkUndo(before: current, action: action)
+        }
+        um.setActionName(action)
+    }
+    func saveHomework(_ h: Homework) {
+        let t = h.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        var item = h; item.title = t
+        changeHomework("Homework") { list in
+            if let i = list.firstIndex(where: { $0.id == item.id }) { list[i] = item } else { list.append(item) }
+        }
+    }
+    func toggleHomework(_ id: UUID) {
+        changeHomework("Check Off Homework") { list in
+            if let i = list.firstIndex(where: { $0.id == id }) { list[i].done.toggle() }
+        }
+    }
+    func deleteHomework(_ id: UUID) {
+        let name = homework.first { $0.id == id }?.title ?? "homework"
+        changeHomework("Delete Homework") { $0.removeAll { $0.id == id } }
+        showToast("Deleted \(name)")
+    }
+
     // MARK: Backup
 
     func exportBackup() {
@@ -948,7 +1046,7 @@ final class AppModel: ObservableObject {
         do {
             let enc = JSONEncoder()
             enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-            try enc.encode(SaveFile(events: events)).write(to: url, options: .atomic)
+            try enc.encode(SaveFile(events: events, homework: homework)).write(to: url, options: .atomic)
             showToast("Exported \(events.count) classes", undoable: false)
         } catch {
             showToast("Couldn't export: \(error.localizedDescription)", undoable: false)
@@ -965,6 +1063,7 @@ final class AppModel: ObservableObject {
             return
         }
         withAnimation(.snappy) { change("Import Backup") { $0 = file.events } }
+        if let hw = file.homework { homework = hw }
         showToast("Imported \(file.events.count) classes")
     }
 
@@ -1103,6 +1202,10 @@ struct MainView: View {
             }
         }
         .animation(.snappy(duration: 0.22), value: model.draft?.id)
+        .overlay {
+            if model.showingImport { ImportCard().environmentObject(model).transition(.opacity) }
+        }
+        .animation(.easeOut(duration: 0.15), value: model.showingImport)
         .tint(Theme.accent)
         .appearance()
         .onAppear { model.undoManager = undoManager }
@@ -1222,6 +1325,7 @@ struct WeekView: View {
             .padding(.bottom, 14)
             .contentTransition(.numericText())
             .animation(.snappy, value: t.main)
+            StartingSoonBanner()
             DayHeader(days: days)
             ScrollViewReader { proxy in
                 ScrollView(.vertical) {
@@ -1421,7 +1525,7 @@ struct WeekView: View {
             .accessibilityAction { model.popoverID = p.id }
             .gesture(moveGesture(o, days: days, colW: colW), including: p.continuation ? .subviews : .all)
             .popover(isPresented: popoverBinding(p.id), arrowEdge: .trailing) {
-                EventDetail(occ: o,
+                EventDetail(occ: o, model: model,
                             onEdit: { model.edit(o) },
                             onDelete: {
                                 model.popoverID = nil
@@ -1840,6 +1944,7 @@ struct EventCard: View {
 
 struct EventDetail: View {
     let occ: Occurrence
+    @ObservedObject var model: AppModel
     let onEdit: () -> Void
     let onDelete: () -> Void
 
@@ -1912,6 +2017,8 @@ struct EventDetail: View {
                     .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.sidebar))
                     .padding(.top, 16)
             }
+
+            ClassHomework(occ: occ, model: model).padding(.top, 16)
         }
         .padding(20)
         .frame(width: 330)
@@ -2269,6 +2376,7 @@ struct SidebarView: View {
             VStack(alignment: .leading, spacing: 30) {
                 Greeting()
                 UpNext()
+                HomeworkList()
                 MiniMonth()
                 ClassList()
             }
@@ -2558,6 +2666,619 @@ struct ClassRow: View {
     }
 }
 
+// MARK: - Homework
+
+/// "Due today", "Due tomorrow", "Due Fri", "Was due Dec 1". The flag says whether it needs attention now.
+func dueText(_ due: String, today: String) -> (text: String, urgent: Bool, late: Bool) {
+    if due < today { return ("Was due " + Day.date(due).formatted(.dateTime.month(.abbreviated).day()), true, true) }
+    if due == today { return ("Due today", true, false) }
+    if due == Day.add(today, 1) { return ("Due tomorrow", false, false) }
+    if due <= Day.add(today, 6) { return ("Due " + Day.date(due).formatted(.dateTime.weekday(.wide)), false, false) }
+    return ("Due " + Day.date(due).formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()), false, false)
+}
+
+struct HomeworkList: View {
+    @EnvironmentObject var model: AppModel
+    @State private var adding: Homework?
+
+    var body: some View {
+        TimelineView(.everyMinute) { ctx in
+            let today = Day.key(ctx.date)
+            let items = model.homeworkList(today: today)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    SectionLabel("Homework")
+                    Spacer()
+                    Button { adding = Homework(title: "", due: Day.add(today, 1)) } label: {
+                        Image(systemName: "plus").font(.system(size: 11, weight: .semibold))
+                    }
+                    .buttonStyle(HoverButtonStyle(padH: 4, padV: 2))
+                    .foregroundStyle(Theme.inkSoft)
+                    .help("Add homework")
+                    .popover(item: $adding, arrowEdge: .trailing) { h in
+                        HomeworkForm(item: h, isNew: true) { adding = nil }.environmentObject(model).appearance()
+                    }
+                }
+                .padding(.bottom, 4)
+                if items.isEmpty {
+                    Text("Nothing due. Add homework with +, or from a class's details.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.inkSoft)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                ForEach(items) { h in HomeworkRow(item: h, today: today) }
+            }
+        }
+    }
+}
+
+struct HomeworkRow: View {
+    @EnvironmentObject var model: AppModel
+    let item: Homework
+    let today: String
+    var compact = false
+    @State private var editing: Homework?
+    @State private var hover = false
+
+    var body: some View {
+        let color = model.classColorIndex(item.classKey).map(Theme.color) ?? Theme.inkSoft
+        let due = dueText(item.due, today: today)
+        HStack(alignment: .top, spacing: 9) {
+            Button { model.toggleHomework(item.id) } label: {
+                Image(systemName: item.done ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 14))
+                    .foregroundStyle(item.done ? color : color.opacity(0.9))
+            }
+            .buttonStyle(.plain)
+            .help(item.done ? "Mark as not done" : "Mark as done")
+            .padding(.top, 1)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.title)
+                    .font(.system(size: 13))
+                    .strikethrough(item.done, color: Theme.inkFaint)
+                    .foregroundStyle(item.done ? Theme.inkFaint : Theme.ink)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 0) {
+                    if !compact, let name = model.className(item.classKey) { Text(name + " · ") }
+                    Text(due.text).foregroundStyle(!item.done && due.urgent ? Theme.accent : Theme.inkSoft)
+                }
+                .font(.system(size: 11.5))
+                .foregroundStyle(Theme.inkSoft)
+                .lineLimit(1)
+            }
+            Spacer(minLength: 4)
+        }
+        .padding(.vertical, 4).padding(.horizontal, 8)
+        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(hover ? Theme.ink.opacity(0.05) : .clear))
+        .padding(.horizontal, -8)
+        .contentShape(Rectangle())
+        .onHover { hover = $0 }
+        .onTapGesture { editing = item }
+        .popover(item: $editing, arrowEdge: .trailing) { h in
+            HomeworkForm(item: h, isNew: false) { editing = nil }.environmentObject(model).appearance()
+        }
+        .contextMenu {
+            Button(item.done ? "Mark as Not Done" : "Mark as Done") { model.toggleHomework(item.id) }
+            Button("Edit…") { editing = item }
+            Button("Delete") { model.deleteHomework(item.id) }
+        }
+    }
+}
+
+struct HomeworkForm: View {
+    @EnvironmentObject var model: AppModel
+    @State var item: Homework
+    let isNew: Bool
+    let close: () -> Void
+    @FocusState private var titleFocused: Bool
+
+    var body: some View {
+        let due = Binding<Date>(get: { Day.date(item.due) }, set: { item.due = Day.key($0) })
+        VStack(alignment: .leading, spacing: 14) {
+            Text(isNew ? "New homework" : "Edit homework")
+                .font(.system(size: 17, weight: .semibold, design: Theme.serif))
+                .foregroundStyle(Theme.ink)
+            TextField("What's due?", text: $item.title)
+                .textFieldStyle(.roundedBorder)
+                .focused($titleFocused)
+                .onSubmit(save)
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 10) {
+                GridRow {
+                    Text("Class").foregroundStyle(Theme.inkSoft)
+                    Picker("Class", selection: $item.classKey) {
+                        Text("No class").tag("")
+                        ForEach(model.classSummaries) { Text($0.name).tag($0.id) }
+                    }
+                    .labelsHidden()
+                }
+                GridRow {
+                    Text("Due").foregroundStyle(Theme.inkSoft)
+                    DatePicker("Due", selection: due, displayedComponents: .date).labelsHidden()
+                }
+            }
+            .font(.system(size: 13))
+            if isNew, !item.classKey.isEmpty, model.nextMeetingDay(ofClass: item.classKey, after: Day.key(Date())) == item.due {
+                Text("Due at the next class.").font(.system(size: 11.5)).foregroundStyle(Theme.inkSoft)
+            }
+            HStack {
+                if !isNew {
+                    Button("Delete") { model.deleteHomework(item.id); close() }
+                        .buttonStyle(HoverButtonStyle(base: .red, hover: .red, padH: 7))
+                }
+                Spacer()
+                Button("Cancel", action: close).buttonStyle(CozyButtonStyle())
+                Button(isNew ? "Add" : "Save", action: save)
+                    .buttonStyle(CozyButtonStyle(kind: .primary))
+                    .disabled(item.title.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+        }
+        .padding(18)
+        .frame(width: 300)
+        .tint(Theme.accent)
+        .presentationBackground(Theme.paper)
+        .onAppear { titleFocused = true }
+        .onChange(of: item.classKey) { _, key in
+            // A new item for a class is due at that class's next meeting, unless you've picked a day.
+            guard isNew, !key.isEmpty, let d = model.nextMeetingDay(ofClass: key, after: Day.key(Date())) else { return }
+            item.due = d
+        }
+    }
+
+    private func save() {
+        guard !item.title.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        model.saveHomework(item)
+        close()
+    }
+}
+
+/// In a class's details: what's still due for it, and a quick way to add more.
+struct ClassHomework: View {
+    let occ: Occurrence
+    @ObservedObject var model: AppModel
+    @State private var newTitle = ""
+
+    var body: some View {
+        let key = occ.event.key
+        let today = Day.key(Date())
+        let items = model.homework.filter { $0.classKey == key && (!$0.done || $0.due >= today) }
+            .sorted { ($0.done ? 1 : 0, $0.due) < ($1.done ? 1 : 0, $1.due) }
+        let nextDay = model.nextMeetingDay(ofClass: key, after: occ.day) ?? Day.add(occ.day, 7)
+        VStack(alignment: .leading, spacing: 4) {
+            SectionLabel("Homework").padding(.bottom, 2)
+            ForEach(items) { h in HomeworkRow(item: h, today: today, compact: true).environmentObject(model) }
+            HStack(spacing: 8) {
+                Image(systemName: "plus").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.inkFaint)
+                    .frame(width: 14)
+                TextField("Add homework due \(dueText(nextDay, today: today).text.replacingOccurrences(of: "Due ", with: ""))",
+                          text: $newTitle)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 13))
+                    .onSubmit {
+                        let t = newTitle.trimmingCharacters(in: .whitespaces)
+                        guard !t.isEmpty else { return }
+                        model.saveHomework(Homework(title: t, classKey: key, due: nextDay))
+                        newTitle = ""
+                    }
+            }
+            .padding(.vertical, 4)
+        }
+    }
+}
+
+// MARK: - Starting soon
+
+/// A band over the calendar from ten minutes before a class until ten minutes into it, with Join right there.
+struct StartingSoonBanner: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 5)) { ctx in
+            let now = ctx.date
+            let soon = model.upcoming(from: now, limit: 4).first { u in
+                let m = u.start.timeIntervalSince(now) / 60
+                return m <= 10 && m > -10 && !model.dismissedBanners.contains(u.id)
+            }
+            ZStack {
+                if let u = soon {
+                    band(u, now: now)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
+            }
+            .animation(.snappy, value: soon?.id)
+        }
+    }
+
+    private func band(_ u: Upcoming, now: Date) -> some View {
+        let e = u.occ.event
+        let secs = Int(u.start.timeIntervalSince(now))
+        let status = secs > 60 ? "Starts in \(max(1, secs / 60)) min · \(rangeString(e.start, e.end))"
+            : secs > -60 ? "Starting now · \(rangeString(e.start, e.end))"
+            : "Started \(-secs / 60) min ago · until \(clockString(e.end))"
+        return HStack(spacing: 12) {
+            Image(systemName: "bell").font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.ink(e.colorIndex))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(e.name).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.ink(e.colorIndex)).lineLimit(1)
+                Text(status).font(.system(size: 12)).monospacedDigit().foregroundStyle(Theme.ink(e.colorIndex).opacity(0.8))
+            }
+            Spacer(minLength: 12)
+            Button("Details") { model.reveal(u.occ) }
+                .buttonStyle(CozyButtonStyle(color: e.color, small: true))
+            if let link = e.links.first {
+                Button { link.open() } label: {
+                    Label(link.isVideo ? "Join class" : "Open link", systemImage: link.isVideo ? "video" : "arrow.up.right")
+                }
+                .buttonStyle(CozyButtonStyle(kind: .primary, color: e.color, small: true))
+                .help(link.url)
+            }
+            Button { withAnimation(.snappy) { _ = model.dismissedBanners.insert(u.id) } } label: {
+                Image(systemName: "xmark").font(.system(size: 10, weight: .semibold))
+            }
+            .buttonStyle(HoverButtonStyle(padH: 5, padV: 4))
+            .foregroundStyle(Theme.ink(e.colorIndex).opacity(0.7))
+            .help("Hide this")
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.fill(e.colorIndex)))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(e.color.opacity(0.45)))
+        .padding(.leading, gutterWidth + 10).padding(.trailing, 22).padding(.bottom, 12)
+    }
+}
+
+// MARK: - Calendar import
+
+struct ImportCandidate: Identifiable {
+    let id = UUID()
+    var event: ClassEvent
+    var include = true
+    var summary: String
+}
+
+struct ImportPreview: Identifiable {
+    let id = UUID()
+    let source: String
+    var items: [ImportCandidate]
+    let skipped: Int
+}
+
+/// Reads .ics calendars (Google, Apple, Outlook): one-off and weekly events from today on become classes.
+enum ICS {
+    private struct Prop { let name: String; let params: [String: String]; let value: String }
+
+    static func parse(_ text: String, existing: [ClassEvent], today: String = Day.key(Date())) -> (items: [ImportCandidate], skipped: Int) {
+        var lines: [String] = []
+        for raw in text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+            .components(separatedBy: "\n") {
+            if (raw.hasPrefix(" ") || raw.hasPrefix("\t")), !lines.isEmpty { lines[lines.count - 1] += raw.dropFirst() }
+            else { lines.append(raw) }
+        }
+        var blocks: [[Prop]] = []
+        var cur: [Prop]?
+        var nested = 0
+        for l in lines {
+            let up = l.uppercased()
+            if up == "BEGIN:VEVENT" { cur = []; nested = 0; continue }
+            if up == "END:VEVENT" { if let c = cur { blocks.append(c) }; cur = nil; continue }
+            guard cur != nil else { continue }
+            if up.hasPrefix("BEGIN:") { nested += 1; continue }
+            if up.hasPrefix("END:") { nested -= 1; continue }
+            guard nested == 0, let p = prop(l) else { continue }
+            cur!.append(p)
+        }
+
+        var skipped = 0
+        var out: [ImportCandidate] = []
+        var colorFor: [String: Int] = Dictionary(existing.map { ($0.key, $0.colorIndex) }, uniquingKeysWith: { a, _ in a })
+        var used = Set(existing.map { Theme.index($0.colorIndex) })
+        for b in blocks {
+            func first(_ n: String) -> Prop? { b.first { $0.name == n } }
+            if first("RECURRENCE-ID") != nil { continue }
+            if first("STATUS")?.value.uppercased() == "CANCELLED" { continue }
+            guard let ds = first("DTSTART"), let (start, srcTZ) = date(ds) else { skipped += 1; continue }
+            var end: Date
+            if let de = first("DTEND"), let (d, _) = date(de) { end = d }
+            else if let du = first("DURATION"), let secs = duration(du.value) { end = start.addingTimeInterval(secs) }
+            else { end = start.addingTimeInterval(3600) }
+            if end <= start { end = start.addingTimeInterval(3600) }
+            let mins = Int(end.timeIntervalSince(start) / 60)
+            guard mins <= 1440 else { skipped += 1; continue }
+
+            let dayKey = Day.key(start)
+            let startMin = Day.cal.component(.hour, from: start) * 60 + Day.cal.component(.minute, from: start)
+            let name = unescape(first("SUMMARY")?.value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            var e = ClassEvent(name: name.isEmpty ? "Untitled" : name, date: dayKey, start: startMin, end: startMin + mins)
+
+            if let rr = first("RRULE") {
+                var r: [String: String] = [:]
+                for part in rr.value.split(separator: ";") {
+                    let kv = part.split(separator: "=", maxSplits: 1)
+                    if kv.count == 2 { r[kv[0].uppercased()] = String(kv[1]) }
+                }
+                let freq = r["FREQ"]?.uppercased() ?? ""
+                guard ["WEEKLY", "DAILY"].contains(freq), (Int(r["INTERVAL"] ?? "1") ?? 1) == 1 else { skipped += 1; continue }
+                // BYDAY is in the calendar's own time zone; move it if the start lands on another day here.
+                var srcCal = Calendar(identifier: .gregorian); srcCal.timeZone = srcTZ
+                let srcWD = srcCal.component(.weekday, from: start)
+                let shift = Day.weekday(dayKey) - srcWD
+                let codes = ["SU": 1, "MO": 2, "TU": 3, "WE": 4, "TH": 5, "FR": 6, "SA": 7]
+                var days: [Int] = (r["BYDAY"] ?? "").split(separator: ",").compactMap { codes[String($0.suffix(2)).uppercased()] }
+                if days.isEmpty { days = freq == "DAILY" ? Array(1...7) : [srcWD] }
+                e.weekdays = Array(Set(days.map { (($0 - 1 + shift) % 7 + 7) % 7 + 1 })).sorted()
+                e.repeatsWeekly = true
+                if let u = r["UNTIL"], let (d, _) = date(Prop(name: "UNTIL", params: [:], value: u)) {
+                    e.until = Day.key(d)
+                } else if let n = Int(r["COUNT"] ?? "") {
+                    let weeks = (n + e.weekdays.count - 1) / max(e.weekdays.count, 1)
+                    e.until = Day.add(dayKey, weeks * 7 - 1)
+                }
+                for ex in b where ex.name == "EXDATE" {
+                    for v in ex.value.split(separator: ",") {
+                        if let (d, _) = date(Prop(name: "EXDATE", params: ex.params, value: String(v))) { e.exceptions.append(Day.key(d)) }
+                    }
+                }
+                if let u = e.until, u < today { continue }
+            } else if dayKey < today {
+                continue
+            }
+
+            if existing.contains(where: { $0.key == e.key && $0.date == e.date && $0.start == e.start }) { continue }
+
+            // Links: the event's URL, its location, and any meeting links in its description.
+            var urls: [String] = []
+            let desc = unescape(first("DESCRIPTION")?.value ?? "")
+            for t in [first("URL")?.value ?? "", unescape(first("LOCATION")?.value ?? ""), desc] {
+                urls += linksIn(t)
+            }
+            var seen = Set<String>()
+            let links = urls.filter { seen.insert($0).inserted }.map { ClassLink(url: $0) }
+            e.links = links.filter(\.isVideo) + links.filter { !$0.isVideo }
+            e.links = Array(e.links.prefix(4))
+            e.notes = String(desc.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1500))
+
+            if let c = colorFor[e.key] { e.colorIndex = c } else {
+                let c = (0..<Theme.palette.count).first { !used.contains($0) } ?? colorFor.count % Theme.palette.count
+                used.insert(c); colorFor[e.key] = c; e.colorIndex = c
+            }
+            let when = e.repeatsWeekly ? e.repeatText : shortDay(e.date)
+            out.append(ImportCandidate(event: e, summary: "\(when) · \(clockString(e.start))"))
+        }
+        out.sort { ($0.event.name.lowercased(), $0.event.date) < ($1.event.name.lowercased(), $1.event.date) }
+        return (out, skipped)
+    }
+
+    private static func prop(_ line: String) -> Prop? {
+        var inQuote = false
+        var colon: String.Index?
+        for i in line.indices {
+            if line[i] == "\"" { inQuote.toggle() }
+            if line[i] == ":" && !inQuote { colon = i; break }
+        }
+        guard let c = colon else { return nil }
+        let head = line[..<c].split(separator: ";")
+        guard let n = head.first else { return nil }
+        var params: [String: String] = [:]
+        for p in head.dropFirst() {
+            let kv = p.split(separator: "=", maxSplits: 1)
+            if kv.count == 2 { params[kv[0].uppercased()] = kv[1].trimmingCharacters(in: CharacterSet(charactersIn: "\"")) }
+        }
+        return Prop(name: n.uppercased(), params: params, value: String(line[line.index(after: c)...]))
+    }
+
+    /// A date-time with its time zone. All-day dates return nil (they aren't classes).
+    private static func date(_ p: Prop) -> (Date, TimeZone)? {
+        var v = p.value.trimmingCharacters(in: .whitespaces)
+        if p.params["VALUE"]?.uppercased() == "DATE" || v.count == 8 {
+            // An UNTIL or EXDATE given as a plain date still counts as that day.
+            guard p.name == "UNTIL" || p.name == "EXDATE", v.count == 8 else { return nil }
+            v += "T120000"
+        }
+        let utc = v.hasSuffix("Z")
+        if utc { v.removeLast() }
+        let tz = utc ? TimeZone(identifier: "UTC")! : (p.params["TZID"].flatMap { TimeZone(identifier: $0) } ?? .current)
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.calendar = Calendar(identifier: .gregorian)
+        f.timeZone = tz
+        f.dateFormat = "yyyyMMdd'T'HHmmss"
+        guard let d = f.date(from: String(v.prefix(15))) else { return nil }
+        return (d, tz)
+    }
+
+    private static func duration(_ s: String) -> TimeInterval? {
+        var total: Double = 0, num = "", sawT = false
+        for ch in s.uppercased() {
+            if ch.isNumber { num.append(ch); continue }
+            let n = Double(num) ?? 0; num = ""
+            switch ch {
+            case "W": total += n * 604800
+            case "D": total += n * 86400
+            case "T": sawT = true
+            case "H": total += n * 3600
+            case "M": total += sawT ? n * 60 : n * 2592000
+            case "S": total += n
+            default: break
+            }
+        }
+        return total > 0 ? total : nil
+    }
+
+    private static func unescape(_ s: String) -> String {
+        s.replacingOccurrences(of: "\\n", with: "\n").replacingOccurrences(of: "\\N", with: "\n")
+            .replacingOccurrences(of: "\\,", with: ",").replacingOccurrences(of: "\\;", with: ";")
+            .replacingOccurrences(of: "\\\\", with: "\\")
+    }
+
+    private static let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+    private static func linksIn(_ t: String) -> [String] {
+        guard !t.isEmpty, let d = detector else { return [] }
+        return d.matches(in: t, range: NSRange(t.startIndex..., in: t)).compactMap { $0.url?.absoluteString }
+            .filter { $0.hasPrefix("http") }
+    }
+}
+
+extension AppModel {
+    func importCalendarFile() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "ics") ?? .data, .calendarEvent]
+        panel.message = "Choose a calendar file (.ics) to bring classes in from."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard let data = try? Data(contentsOf: url), let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else {
+            showToast("Couldn't read that file.", undoable: false); return
+        }
+        prepareImport(text, source: url.lastPathComponent)
+    }
+
+    /// Fetches a calendar from its link (Google's "secret address in iCal format", a webcal:// link, …).
+    func importCalendarLink(_ raw: String) async -> String? {
+        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if s.lowercased().hasPrefix("webcal://") { s = "https://" + s.dropFirst(9) }
+        if !s.contains("://") { s = "https://" + s }
+        guard let url = URL(string: s), url.scheme?.hasPrefix("http") == true else { return "That doesn't look like a link." }
+        do {
+            let (data, resp) = try await URLSession.shared.data(from: url)
+            guard (resp as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? true else {
+                return "That link didn't work (\((resp as? HTTPURLResponse)?.statusCode ?? 0))."
+            }
+            guard let text = String(data: data, encoding: .utf8), text.contains("BEGIN:VCALENDAR") else {
+                return "That link isn't a calendar. Use the iCal (.ics) address."
+            }
+            prepareImport(text, source: url.host ?? "that calendar")
+            return nil
+        } catch {
+            return "Couldn't reach that link."
+        }
+    }
+
+    func prepareImport(_ text: String, source: String) {
+        let r = ICS.parse(text, existing: events)
+        guard !r.items.isEmpty else {
+            showToast("No new classes from today on in \(source).", undoable: false)
+            return
+        }
+        importPreview = ImportPreview(source: source, items: r.items, skipped: r.skipped)
+    }
+
+    func finishImport() {
+        guard let p = importPreview else { return }
+        let new = p.items.filter(\.include).map(\.event)
+        importPreview = nil
+        showingImport = false
+        guard !new.isEmpty else { return }
+        withAnimation(.snappy) { change("Import Calendar") { $0 += new } }
+        showToast("Added \(new.count) \(new.count == 1 ? "class" : "classes") from \(p.source)")
+        if let firstDay = new.map(\.date).min() { jump(to: Day.date(max(firstDay, Day.key(Date())))) }
+    }
+}
+
+struct ImportCard: View {
+    @EnvironmentObject var model: AppModel
+    @State private var link = ""
+    @State private var loading = false
+    @State private var problem: String?
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.22).ignoresSafeArea().contentShape(Rectangle()).onTapGesture { close() }
+            VStack(alignment: .leading, spacing: 14) {
+                if model.importPreview != nil { preview } else { start }
+            }
+            .padding(22)
+            .frame(width: 460)
+            .background(Theme.paper)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.line))
+            .shadow(color: .black.opacity(0.2), radius: 24, y: 10)
+            .tint(Theme.accent)
+        }
+    }
+
+    private func close() { model.importPreview = nil; model.showingImport = false }
+
+    @ViewBuilder private var start: some View {
+        Text("Import a calendar").font(.system(size: 20, weight: .semibold, design: Theme.serif)).foregroundStyle(Theme.ink)
+        Text("Bring classes in from Google Calendar, Apple Calendar, Outlook or any .ics file. You’ll pick which ones to add.")
+            .font(.system(size: 13)).foregroundStyle(Theme.inkSoft).fixedSize(horizontal: false, vertical: true)
+        Button("Choose a .ics File…") { model.importCalendarFile() }.buttonStyle(CozyButtonStyle())
+        Rectangle().fill(Theme.line).frame(height: 1).padding(.vertical, 2)
+        Text("Or paste a calendar link").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.inkSoft)
+        HStack {
+            TextField("https://… or webcal://…", text: $link).textFieldStyle(.roundedBorder).onSubmit(fetch)
+            Button(loading ? "Getting…" : "Get Classes", action: fetch)
+                .buttonStyle(CozyButtonStyle(kind: .primary))
+                .disabled(link.trimmingCharacters(in: .whitespaces).isEmpty || loading)
+        }
+        Text("In Google Calendar: Settings → your calendar → “Secret address in iCal format”.")
+            .font(.system(size: 11.5)).foregroundStyle(Theme.inkSoft).fixedSize(horizontal: false, vertical: true)
+        if let problem { Text(problem).font(.system(size: 12)).foregroundStyle(Theme.accent) }
+        HStack { Spacer(); Button("Cancel", action: close).buttonStyle(CozyButtonStyle()).keyboardShortcut(.cancelAction) }
+    }
+
+    private func fetch() {
+        guard !loading, !link.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        loading = true; problem = nil
+        Task {
+            problem = await model.importCalendarLink(link)
+            loading = false
+        }
+    }
+
+    @ViewBuilder private var preview: some View {
+        let p = model.importPreview!
+        let count = p.items.filter(\.include).count
+        Text("Pick classes to add").font(.system(size: 20, weight: .semibold, design: Theme.serif)).foregroundStyle(Theme.ink)
+        HStack {
+            Text("\(p.items.count) found in \(p.source)" + (p.skipped > 0 ? " · \(p.skipped) all-day or unusual events left out" : ""))
+                .font(.system(size: 12.5)).foregroundStyle(Theme.inkSoft).lineLimit(2)
+            Spacer()
+            Button(count == p.items.count ? "Select None" : "Select All") {
+                let all = count != p.items.count
+                for i in model.importPreview!.items.indices { model.importPreview!.items[i].include = all }
+            }
+            .buttonStyle(HoverButtonStyle(base: Theme.accent, padH: 6))
+            .font(.system(size: 12))
+        }
+        ScrollView {
+            VStack(spacing: 2) {
+                ForEach(p.items) { c in
+                    Button {
+                        if let i = model.importPreview?.items.firstIndex(where: { $0.id == c.id }) {
+                            model.importPreview!.items[i].include.toggle()
+                        }
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: c.include ? "checkmark.square.fill" : "square")
+                                .font(.system(size: 14)).foregroundStyle(c.include ? Theme.accent : Theme.inkFaint)
+                            Circle().fill(Theme.color(c.event.colorIndex)).frame(width: 8, height: 8)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(c.event.name).font(.system(size: 13)).foregroundStyle(Theme.ink).lineLimit(1)
+                                Text(c.summary).font(.system(size: 11.5)).foregroundStyle(Theme.inkSoft).lineLimit(1)
+                            }
+                            Spacer()
+                            if !c.event.links.isEmpty {
+                                Image(systemName: c.event.links[0].isVideo ? "video" : "link")
+                                    .font(.system(size: 11)).foregroundStyle(Theme.inkSoft)
+                            }
+                        }
+                        .padding(.vertical, 5).padding(.horizontal, 8)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .frame(maxHeight: 330)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.sidebar))
+        HStack {
+            Button("Back") { model.importPreview = nil }.buttonStyle(HoverButtonStyle(padH: 7))
+            Spacer()
+            Button("Cancel", action: close).buttonStyle(CozyButtonStyle()).keyboardShortcut(.cancelAction)
+            Button(count == 0 ? "Add Classes" : "Add \(count) \(count == 1 ? "Class" : "Classes")") { model.finishImport() }
+                .buttonStyle(CozyButtonStyle(kind: .primary))
+                .disabled(count == 0)
+        }
+    }
+}
+
 // MARK: - Menu bar
 
 struct MenuBarView: View {
@@ -2740,8 +3461,11 @@ final class CloudSync: ObservableObject {
         var merged = remote?.events ?? []
         let ids = Set(merged.map(\.id))
         merged += model.events.filter { !ids.contains($0.id) }
+        var mergedHW = remote?.homework ?? []
+        let hwIDs = Set(mergedHW.map(\.id))
+        mergedHW += model.homework.filter { !hwIDs.contains($0.id) }
         lastSynced = remote?.raw
-        model.applyRemote(merged)
+        model.applyRemote(merged, homework: mergedHW)
         applySettings(remote?.settings)
         await push()
         lastSync = Date()
@@ -2786,7 +3510,7 @@ final class CloudSync: ObservableObject {
 
     private func push() async {
         guard let model, let account,
-              let data = try? JSONEncoder().encode(SaveFile(events: model.events, settings: SyncedSettings.current(model))),
+              let data = try? JSONEncoder().encode(SaveFile(events: model.events, homework: model.homework, settings: SyncedSettings.current(model))),
               let raw = String(data: data, encoding: .utf8), raw != lastSynced else { return }
         syncing = true
         defer { syncing = false }
@@ -2818,7 +3542,9 @@ final class CloudSync: ObservableObject {
             lastSync = Date()
             guard remote.raw != lastSynced else { return }
             let sameSettings = remote.settings == nil || remote.settings == SyncedSettings.current(model)
-            if remote.events == model.events && sameSettings { lastSynced = remote.raw; return }
+            if remote.events == model.events && (remote.homework ?? model.homework) == model.homework && sameSettings {
+                lastSynced = remote.raw; return
+            }
             // Just opened, and this Mac saved more recently than the account changed: this Mac's copy wins.
             if launching, let saved = model.savedAt, saved > remote.updated {
                 syncing = false
@@ -2826,7 +3552,7 @@ final class CloudSync: ObservableObject {
                 return
             }
             lastSynced = remote.raw
-            model.applyRemote(remote.events)
+            model.applyRemote(remote.events, homework: remote.homework)
             applySettings(remote.settings)
         } catch {
             problem = error.localizedDescription
@@ -2835,7 +3561,7 @@ final class CloudSync: ObservableObject {
 
     // MARK: Network
 
-    private struct Remote { let raw: String; let events: [ClassEvent]; let settings: SyncedSettings?; let updated: Date }
+    private struct Remote { let raw: String; let events: [ClassEvent]; let homework: [Homework]?; let settings: SyncedSettings?; let updated: Date }
 
     private func fetch() async throws -> Remote? {
         guard let account else { return nil }
@@ -2847,7 +3573,7 @@ final class CloudSync: ObservableObject {
         }
         let u = fields["updated"] as? [String: Any]
         let ms = Double(u?["integerValue"] as? String ?? "") ?? (u?["doubleValue"] as? Double) ?? 0
-        return Remote(raw: raw, events: file.events, settings: file.settings, updated: Date(timeIntervalSince1970: ms / 1000))
+        return Remote(raw: raw, events: file.events, homework: file.homework, settings: file.settings, updated: Date(timeIntervalSince1970: ms / 1000))
     }
 
     private func firestore(_ method: String, uid: String, body: [String: Any]?) async throws -> [String: Any]? {
