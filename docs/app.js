@@ -31,9 +31,20 @@ const pad = n => String(n).padStart(2, '0');
 /// The Mac app only reads real UUIDs, so anything else gets a fresh one.
 const validID = v => { const s = String(v || '').toUpperCase(); return /^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$/.test(s) ? s : uuid(); };
 
+// The app used to be called Homeroom: carry this browser's saved classes and settings over once.
+// The old copies stay as they are.
+try {
+  for (let n = localStorage.length - 1; n >= 0; n--) {
+    const key = localStorage.key(n);
+    if (key && key.startsWith('homeroom.')) {
+      const to = 'calendhr.' + key.slice(9);
+      if (localStorage.getItem(to) == null) localStorage.setItem(to, localStorage.getItem(key));
+    }
+  }
+} catch {}
 const LS = {
-  get(k, d) { try { const v = localStorage.getItem('homeroom.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { try { localStorage.setItem('homeroom.' + k, JSON.stringify(v)); } catch {} },
+  get(k, d) { try { const v = localStorage.getItem('calendhr.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('calendhr.' + k, JSON.stringify(v)); } catch {} },
 };
 
 // ---------- Icons ----------
@@ -261,7 +272,7 @@ function applySyncedSettings(st) {
   }
   return changed;
 }
-const pushSettings = () => window.HomeroomSync?.push(saveFile());
+const pushSettings = () => window.CalendhrSync?.push(saveFile());
 
 /// Every change goes through here, so Undo can take it back and sync can send it.
 const snapshot = () => JSON.stringify({ e: S.events, h: S.homework });
@@ -275,7 +286,7 @@ function change(fn) {
 }
 function persist(fromRemote = false) {
   LS.set('classes', saveFile());
-  if (!fromRemote) window.HomeroomSync?.push(saveFile());
+  if (!fromRemote) window.CalendhrSync?.push(saveFile());
   scheduleReminders();
   render();
 }
@@ -1372,7 +1383,7 @@ function renderSettings() {
   const pages = $('#settings-pages'); if (!pages) return;
   const top = pages.scrollTop;
   const st = S.settings;
-  const sync = window.HomeroomSync;
+  const sync = window.CalendhrSync;
   const hasBoxes = S.events.some(e => e.boxMinutes);
   let account;
   if (!sync || !sync.configured) {
@@ -1887,7 +1898,7 @@ function importCalendar() {
 
 // ---------- Sync hooks (used by sync.js) ----------
 
-window.Homeroom = {
+window.Calendhr = {
   getFile: saveFile,
   /// Cloud classes arrived (from the Mac app or another browser).
   applyRemote(file) {
@@ -1918,7 +1929,7 @@ window.Homeroom = {
   refreshAccount() { renderSettings(); renderSyncStatus(); },
 };
 function renderSyncStatus() {
-  const s = window.HomeroomSync, el = $('#sync-status');
+  const s = window.CalendhrSync, el = $('#sync-status');
   if (!s || !s.configured || !s.user) { el.textContent = ''; el.title = ''; return; }
   el.textContent = s.error ? 'Sync problem' : s.syncing ? 'Syncing…' : 'Synced';
   el.classList.toggle('err', !!s.error);
@@ -1962,7 +1973,7 @@ function init() {
   });
   $('#grid-scroll').addEventListener('scroll', () => { if (S.popoverId) renderPopover(); });
   addEventListener('resize', () => { render(); });
-  addEventListener('storage', e => { if (e.key === 'homeroom.classes') { loadLocal(); render(); } });
+  addEventListener('storage', e => { if (e.key === 'calendhr.classes') { loadLocal(); render(); } });
 
   document.addEventListener('keydown', e => {
     if (e.target.closest?.('input, textarea, select')) {

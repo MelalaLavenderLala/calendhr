@@ -1,8 +1,8 @@
 // Sign-in and sync for the web version. Each account has one document, users/{uid}, holding the
 // same JSON file the Mac app saves (field "data") and when it last changed (field "updated", ms).
 // The Mac app reads and writes that same document, so both always show the same classes.
-const cfg = window.HOMEROOM_FIREBASE || {};
-const app = window.Homeroom;
+const cfg = window.CALENDHR_FIREBASE || {};
+const app = window.Calendhr;
 
 const state = {
   configured: !!cfg.apiKey,
@@ -10,7 +10,7 @@ const state = {
   push() {},
   async signIn() {}, async signUp() {}, async signOut() {}, async resetPassword() {},
 };
-window.HomeroomSync = state;
+window.CalendhrSync = state;
 
 const SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
 

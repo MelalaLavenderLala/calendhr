@@ -1,5 +1,5 @@
 // Calendhr's desktop and Notification Center widget: your next class, with Join, and what homework is due.
-// Built by build.sh into Homeroom.app/Contents/PlugIns. It only reads the classes file the app saves.
+// Built by build.sh into Calendhr.app/Contents/PlugIns. It only reads the classes file the app saves.
 
 import SwiftUI
 import WidgetKit
@@ -50,7 +50,7 @@ private enum WDay {
 private func loadFile() -> WFile {
     // The widget runs in a sandbox, so it asks for the real home folder rather than its container's.
     let home = getpwuid(getuid()).flatMap { String(validatingUTF8: $0.pointee.pw_dir) } ?? NSHomeDirectory()
-    let url = URL(fileURLWithPath: home).appendingPathComponent("Library/Application Support/Homeroom/classes.json")
+    let url = URL(fileURLWithPath: home).appendingPathComponent("Library/Application Support/Calendhr/classes.json")
     guard let data = try? Data(contentsOf: url), let f = try? JSONDecoder().decode(WFile.self, from: data) else { return WFile() }
     return f
 }
@@ -70,14 +70,14 @@ struct NextClass: Hashable {
 }
 struct DueItem: Hashable { let title: String; let colorIndex: Int?; let due: String }
 
-struct HomeroomEntry: TimelineEntry {
+struct CalendhrEntry: TimelineEntry {
     let date: Date
     let classes: [NextClass]
     let homework: [DueItem]
     let hasAnyClasses: Bool
 }
 
-private func entry(at now: Date, file: WFile) -> HomeroomEntry {
+private func entry(at now: Date, file: WFile) -> CalendhrEntry {
     var out: [NextClass] = []
     let today = WDay.key(now)
     for i in -1..<14 {
@@ -95,21 +95,21 @@ private func entry(at now: Date, file: WFile) -> HomeroomEntry {
     let hw = (file.homework ?? []).filter { !$0.done && !$0.title.isEmpty }
         .sorted { ($0.due, $0.title) < ($1.due, $1.title) }
         .map { DueItem(title: $0.title, colorIndex: colors[$0.classKey], due: $0.due) }
-    return HomeroomEntry(date: now, classes: Array(out.prefix(4)), homework: hw, hasAnyClasses: !file.events.isEmpty)
+    return CalendhrEntry(date: now, classes: Array(out.prefix(4)), homework: hw, hasAnyClasses: !file.events.isEmpty)
 }
 
 struct Provider: TimelineProvider {
-    func placeholder(in context: Context) -> HomeroomEntry {
+    func placeholder(in context: Context) -> CalendhrEntry {
         let now = Date()
-        return HomeroomEntry(date: now, classes: [NextClass(name: "Biology", colorIndex: 2, start: now.addingTimeInterval(1500),
+        return CalendhrEntry(date: now, classes: [NextClass(name: "Biology", colorIndex: 2, start: now.addingTimeInterval(1500),
                                                             end: now.addingTimeInterval(5100), link: nil)],
                              homework: [DueItem(title: "Lab report", colorIndex: 2, due: WDay.key(now))], hasAnyClasses: true)
     }
-    func getSnapshot(in context: Context, completion: @escaping (HomeroomEntry) -> Void) {
+    func getSnapshot(in context: Context, completion: @escaping (CalendhrEntry) -> Void) {
         let e = entry(at: Date(), file: loadFile())
         completion(e.hasAnyClasses ? e : placeholder(in: context))
     }
-    func getTimeline(in context: Context, completion: @escaping (Timeline<HomeroomEntry>) -> Void) {
+    func getTimeline(in context: Context, completion: @escaping (Timeline<CalendhrEntry>) -> Void) {
         let file = loadFile()
         let now = Date()
         // A new entry whenever a class starts or ends, and at midnight; the countdown text updates by itself.
@@ -225,9 +225,9 @@ struct JoinButton: View {
     }
 }
 
-struct HomeroomWidgetView: View {
+struct CalendhrWidgetView: View {
     @Environment(\.widgetFamily) private var family
-    let entry: HomeroomEntry
+    let entry: CalendhrEntry
 
     var body: some View {
         Group {
@@ -362,10 +362,10 @@ struct HomeroomWidgetView: View {
     }
 }
 
-struct HomeroomWidget: Widget {
+struct CalendhrWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "HomeroomNext", provider: Provider()) { e in
-            HomeroomWidgetView(entry: e)
+        StaticConfiguration(kind: "CalendhrNext", provider: Provider()) { e in
+            CalendhrWidgetView(entry: e)
         }
         .configurationDisplayName("Up Next")
         .description("Your next class with a Join button, and the homework that's due.")
@@ -374,6 +374,6 @@ struct HomeroomWidget: Widget {
 }
 
 @main
-struct HomeroomWidgets: WidgetBundle {
-    var body: some Widget { HomeroomWidget() }
+struct CalendhrWidgets: WidgetBundle {
+    var body: some Widget { CalendhrWidget() }
 }

@@ -1,4 +1,4 @@
-// Draws Homeroom's app icon (1024×1024 PNG). Usage: make-icon <output.png>
+// Draws Calendhr's app icon (1024×1024 PNG). Usage: make-icon <output.png>
 // A cream planner page: a brick binding strip, faint hour lines, and a few classes in the app's muted colors.
 import AppKit
 

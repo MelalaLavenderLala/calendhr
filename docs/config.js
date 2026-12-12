@@ -1,7 +1,7 @@
 // Firebase settings for sign-in and sync. With an empty apiKey the site runs without accounts
 // (classes then stay in this browser only). These values are public by design: what protects
 // your classes is the Firestore security rules, which let each account read only its own classes.
-window.HOMEROOM_FIREBASE = {
+window.CALENDHR_FIREBASE = {
   apiKey: 'AIzaSyARV-g1ObhiaRciJMFDTksX6UIoaTM5-I4',
   authDomain: 'homeroom-b87a1.firebaseapp.com',
   projectId: 'homeroom-b87a1',

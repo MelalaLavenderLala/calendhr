@@ -17,7 +17,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
 echo "Compiling…"
 if ! swiftc -O -parse-as-library -swift-version 5 -target "$TARGET" \
-  -o "$APP/Contents/MacOS/Calendhr" app/Homeroom.swift > build.log 2>&1; then
+  -o "$APP/Contents/MacOS/Calendhr" app/Calendhr.swift > build.log 2>&1; then
   grep -E "error:" build.log | head -20
   echo
   echo "Build failed. Full details are in build.log"
@@ -26,10 +26,10 @@ if ! swiftc -O -parse-as-library -swift-version 5 -target "$TARGET" \
 fi
 
 # The widget (desktop / Notification Center), packed inside the app.
-WIDGET="$APP/Contents/PlugIns/HomeroomWidget.appex"
+WIDGET="$APP/Contents/PlugIns/CalendhrWidget.appex"
 mkdir -p "$WIDGET/Contents/MacOS"
 if ! swiftc -O -parse-as-library -swift-version 5 -application-extension -target "$TARGET" \
-  -o "$WIDGET/Contents/MacOS/HomeroomWidget" app/HomeroomWidget.swift >> build.log 2>&1; then
+  -o "$WIDGET/Contents/MacOS/CalendhrWidget" app/CalendhrWidget.swift >> build.log 2>&1; then
   grep -E "error:" build.log | head -20
   echo
   echo "Build failed (widget). Full details are in build.log"
@@ -41,10 +41,10 @@ cat > "$WIDGET/Contents/Info.plist" <<'PLIST'
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>HomeroomWidget</string>
+  <key>CFBundleName</key><string>CalendhrWidget</string>
   <key>CFBundleDisplayName</key><string>Calendhr</string>
-  <key>CFBundleIdentifier</key><string>local.homeroom.calendar.widget</string>
-  <key>CFBundleExecutable</key><string>HomeroomWidget</string>
+  <key>CFBundleIdentifier</key><string>local.calendhr.app.widget</string>
+  <key>CFBundleExecutable</key><string>CalendhrWidget</string>
   <key>CFBundlePackageType</key><string>XPC!</string>
   <key>CFBundleShortVersionString</key><string>1.0</string>
   <key>CFBundleVersion</key><string>1</string>
@@ -57,7 +57,7 @@ cat > "$WIDGET/Contents/Info.plist" <<'PLIST'
 </plist>
 PLIST
 plutil -replace LSMinimumSystemVersion -string "$MIN_MACOS" "$WIDGET/Contents/Info.plist"
-# Widgets must run in a sandbox; this one may only read Homeroom's own folder.
+# Widgets must run in a sandbox; this one may only read Calendhr's own folder.
 ENT=$(mktemp)
 cat > "$ENT" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -66,7 +66,7 @@ cat > "$ENT" <<'PLIST'
 <dict>
   <key>com.apple.security.app-sandbox</key><true/>
   <key>com.apple.security.temporary-exception.files.home-relative-path.read-only</key>
-  <array><string>/Library/Application Support/Homeroom/</string></array>
+  <array><string>/Library/Application Support/Calendhr/</string></array>
 </dict>
 </plist>
 PLIST
@@ -97,7 +97,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <dict>
   <key>CFBundleName</key><string>Calendhr</string>
   <key>CFBundleDisplayName</key><string>Calendhr</string>
-  <key>CFBundleIdentifier</key><string>local.homeroom.calendar</string>
+  <key>CFBundleIdentifier</key><string>local.calendhr.app</string>
   <key>CFBundleExecutable</key><string>Calendhr</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
@@ -119,7 +119,7 @@ fi
 echo "Built: $PWD/$APP"
 
 # Install into Applications. The new copy is put in place whole, and the old one is only removed once that has worked.
-if [ "${HOMEROOM_NO_INSTALL:-}" != "1" ]; then
+if [ "${CALENDHR_NO_INSTALL:-}" != "1" ]; then
   DEST="/Applications/$APP"; NEW="/Applications/.Calendhr.new.app"; OLD="/Applications/.Calendhr.old.app"
   rm -rf "$NEW" "$OLD"
   if ! { cp -Rc "$APP" "$NEW" 2>/dev/null || cp -R "$APP" "$NEW"; } || ! codesign --verify --deep --strict "$NEW"; then
@@ -130,7 +130,7 @@ if [ "${HOMEROOM_NO_INSTALL:-}" != "1" ]; then
   # Quit the running app, under its new name or the old one (it was called Homeroom before).
   for P in Calendhr Homeroom; do
     if pgrep -x $P >/dev/null; then
-      osascript -e "tell application id \"local.homeroom.calendar\" to quit" >/dev/null 2>&1 || true
+      osascript -e "tell application \"$P\" to quit" >/dev/null 2>&1 || true
       for i in 1 2 3 4 5; do pgrep -x $P >/dev/null || break; sleep 1; done
       pkill -x $P 2>/dev/null || true
     fi

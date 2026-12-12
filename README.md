@@ -45,7 +45,7 @@ One page you can scroll through; the tabs on the left jump to each section.
 - **Reminders**: before each class (default 5 minutes). Clicking a reminder opens the class's first link.
 - **Your classes**: where they're saved, export and import a backup.
 
-Your classes are saved in `~/Library/Application Support/Homeroom/classes.json` (the folder keeps the app's old name, Homeroom, so nothing moves).
+Your classes are saved in `~/Library/Application Support/Calendhr/classes.json`. (The app used to be called Homeroom; the first time Calendhr opens it copies the old `Homeroom` folder and settings over, and leaves the old ones as a backup.)
 
 ## Website
 The `docs` folder is the website (plain HTML, CSS and JavaScript, no build step), served by GitHub Pages.
@@ -64,11 +64,11 @@ classes, resizing, snap and hidden classes. Reminders, the menu bar icon and the
 
 To set it up: create a Firebase project, turn on *Authentication → Email/Password* and *Firestore*,
 publish the rules in `firestore.rules`, and add a web app. Put its `apiKey`, `authDomain`, `projectId` and
-`appId` in `docs/config.js`, and the same `apiKey` and `projectId` in `CloudConfig` in `app/Homeroom.swift`.
+`appId` in `docs/config.js`, and the same `apiKey` and `projectId` in `CloudConfig` in `app/Calendhr.swift`.
 These keys are public by design; the rules are what keep each account's classes private.
 
 ## Build
 - `Build Calendhr.command` builds, installs in Applications and reopens the app. Needs Apple's command
   line tools (`xcode-select --install`).
 - `Make Installer.command` packs the app into `Calendhr.dmg` to share.
-- `HOMEROOM_NO_INSTALL=1 bash build.sh` builds without installing.
+- `CALENDHR_NO_INSTALL=1 bash build.sh` builds without installing.

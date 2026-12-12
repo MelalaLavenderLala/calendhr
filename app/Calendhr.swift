@@ -1,4 +1,4 @@
-// Homeroom — a cozy week calendar for after-school online classes.
+// Calendhr — a cozy week calendar for after-school online classes.
 // Build with ./build.sh (needs Xcode Command Line Tools: `xcode-select --install`). macOS 14+.
 
 import SwiftUI
@@ -9,8 +9,31 @@ import WidgetKit
 
 // MARK: - App
 
+/// The app used to be called Homeroom. The first time Calendhr opens, it copies the old data folder
+/// (classes, homework and sign-in) and settings over to the new names. They're copies, so the old
+/// ones stay where they were as a backup, and nothing is copied twice.
+enum RenameMigration {
+    static func run() {
+        let fm = FileManager.default
+        let support = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let old = support.appendingPathComponent("Homeroom", isDirectory: true)
+        let new = support.appendingPathComponent("Calendhr", isDirectory: true)
+        if !fm.fileExists(atPath: new.path), fm.fileExists(atPath: old.path) {
+            try? fm.copyItem(at: old, to: new)
+        }
+        let d = UserDefaults.standard
+        guard !d.bool(forKey: "migratedFromHomeroom") else { return }
+        for (k, v) in d.persistentDomain(forName: "local.homeroom.calendar") ?? [:] where d.object(forKey: k) == nil {
+            d.set(v, forKey: k)
+        }
+        d.set(true, forKey: "migratedFromHomeroom")
+    }
+}
+
 @main
-struct HomeroomApp: App {
+struct CalendhrApp: App {
+    init() { RenameMigration.run() }
+
     @StateObject private var model = AppModel()
     @AppStorage("showMenuBar") private var showMenuBar = true
 
@@ -665,7 +688,7 @@ final class AppModel: ObservableObject {
     private var timer: Timer?
     let fileURL: URL = {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Homeroom", isDirectory: true)
+            .appendingPathComponent("Calendhr", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent("classes.json")
     }()
@@ -3520,7 +3543,7 @@ final class CloudSync: ObservableObject {
 
     /// The sign-in is kept in a file only you can read (it gives access to your classes and nothing else).
     private let accountURL: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("Homeroom/account.json")
+        .appendingPathComponent("Calendhr/account.json")
 
     var signedIn: Bool { account != nil }
 
