@@ -81,31 +81,38 @@ extension Color {
     }
 }
 
-/// A theme: page, sidebar, today, lines, ink (three strengths), accent, and accent on dark ink,
-/// in a light and a dark version. Same values as the website.
+/// A theme is a whole look, not just colors: its own fonts, corner shapes, button style and a few
+/// touches of its own (ruled notebook lines, typewriter labels…). Colors are page, sidebar, today, lines,
+/// ink (three strengths), accent and accent-on-ink, in a light and a dark version. Same as the website.
 struct ThemeSpec {
+    enum Look { case paper, notebook, typewriter, studio, library }
     let id: String
     let name: String
+    let look: Look
+    /// Font family for headings (nil = the system serif, New York) and for everything else (nil = San Francisco).
+    let display: String?
+    let body: String?
+    /// Corners are multiplied by this: 0 is square, 1 is the usual soft rounding.
+    let corners: CGFloat
     let light: [UInt32]
     let dark: [UInt32]
 }
 
 enum Theme {
-    // Warm, muted colors (nothing saturated), so the class colors stay the brightest thing on screen.
     static let themes: [ThemeSpec] = [
-        ThemeSpec(id: "paper", name: "Paper",
+        ThemeSpec(id: "paper", name: "Paper", look: .paper, display: nil, body: nil, corners: 1,
                   light: [0xFBF8F3, 0xF3EEE6, 0xF9F2E7, 0xEAE3D8, 0x3A332D, 0x887E75, 0xB8AEA3, 0xBF6449, 0xF3B7A0],
                   dark: [0x201D1A, 0x1A1816, 0x25211D, 0x2F2A25, 0xEAE2D7, 0x9E948A, 0x675F57, 0xD9876B, 0xA9492F]),
-        ThemeSpec(id: "sage", name: "Sage",
-                  light: [0xF6F7F1, 0xECEEE4, 0xF0F2E8, 0xE0E3D6, 0x2F352D, 0x7A8274, 0xADB4A5, 0x6F8A5E, 0xC4D6B4],
-                  dark: [0x1B1F1A, 0x161915, 0x212620, 0x2B3129, 0xE3E8DD, 0x97A08F, 0x5D6658, 0x9DB98A, 0x55703F]),
-        ThemeSpec(id: "lavender", name: "Lavender",
-                  light: [0xF9F7FB, 0xEFEBF4, 0xF4F0F8, 0xE4DEEC, 0x35303D, 0x827A8E, 0xB5AEC0, 0x8A6BAE, 0xD3C2E8],
-                  dark: [0x1E1B22, 0x19161C, 0x241F29, 0x2F2935, 0xE8E2EF, 0x9D94A8, 0x635B6D, 0xB79AD6, 0x6E4E92]),
-        ThemeSpec(id: "harbor", name: "Harbor",
-                  light: [0xF5F7F8, 0xEAEEF1, 0xEFF3F6, 0xDEE4E9, 0x2C343B, 0x76818B, 0xA9B3BC, 0x4F7FA3, 0xB9D2E6],
-                  dark: [0x191D21, 0x15181B, 0x1E2328, 0x283038, 0xE0E6EC, 0x8F9AA5, 0x58636E, 0x84AFCF, 0x3E6B8D]),
-        ThemeSpec(id: "library", name: "Library",
+        ThemeSpec(id: "notebook", name: "Notebook", look: .notebook, display: "Noteworthy", body: "Avenir Next", corners: 0.5,
+                  light: [0xFDFBF5, 0xF6F2E6, 0xF8F3E6, 0xE4E0D2, 0x26314A, 0x6E7690, 0xA9AEBE, 0x3C6DB4, 0xBCD1F0],
+                  dark: [0x1E2622, 0x19201C, 0x232C27, 0x2E3832, 0xE9EEE6, 0x9DA89F, 0x5F6B63, 0x8FB8E8, 0x2F5C94]),
+        ThemeSpec(id: "typewriter", name: "Typewriter", look: .typewriter, display: "American Typewriter", body: "American Typewriter", corners: 0,
+                  light: [0xF3F0E8, 0xE9E5DA, 0xEEEADF, 0xD8D2C4, 0x1F1D1A, 0x6D675E, 0xA8A196, 0xC2392C, 0xF2B3AB],
+                  dark: [0x171615, 0x121110, 0x1D1B19, 0x2C2925, 0xECE6DA, 0x9A9387, 0x625C53, 0xE8685B, 0x8E2A20]),
+        ThemeSpec(id: "studio", name: "Studio", look: .studio, display: "Avenir Next", body: "Avenir Next", corners: 1.7,
+                  light: [0xF7F7FA, 0xEEEEF4, 0xF1F0F8, 0xE2E1EA, 0x22212C, 0x74727F, 0xAEACB8, 0x6E5BD0, 0xCEC6F2],
+                  dark: [0x16151C, 0x121117, 0x1C1B24, 0x282633, 0xE9E8F0, 0x9897A6, 0x5D5B6A, 0xA596F0, 0x4E3EAE]),
+        ThemeSpec(id: "library", name: "Library", look: .library, display: "Baskerville", body: "Iowan Old Style", corners: 0.4,
                   light: [0xF7F1E6, 0xEDE4D3, 0xF2EADB, 0xE2D6C1, 0x36291F, 0x85735F, 0xB9A891, 0x9C3D33, 0xE7B3A9],
                   dark: [0x1F1914, 0x1A1511, 0x261F18, 0x33291F, 0xEDE1CF, 0xA59580, 0x6B5D4C, 0xD07A6C, 0x8A3028]),
     ]
@@ -126,6 +133,31 @@ enum Theme {
     static var inkFaint: Color { c(6) }
     static var accent: Color { c(7) }
     static var accentOnInk: Color { c(8) }
+    static var look: ThemeSpec.Look { current.look }
+
+    private static func has(_ family: String) -> Bool { NSFont(name: family, size: 12) != nil || NSFontManager.shared.availableMembers(ofFontFamily: family) != nil }
+    /// Headings: the theme's display face, or New York.
+    static func display(_ size: CGFloat, _ weight: Font.Weight = .semibold) -> Font {
+        let t = current
+        if let f = t.display, has(f) {
+            // Studio headings are heavy; Typewriter's are set lighter, like struck keys.
+            let w: Font.Weight = t.look == .studio ? .heavy : t.look == .typewriter ? .medium : weight
+            return .custom(f, size: size * (t.look == .notebook ? 1.08 : 1)).weight(w)
+        }
+        return .system(size: size, weight: weight, design: .serif)
+    }
+    /// Everything else: the theme's text face, or San Francisco.
+    static func body(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
+        let t = current
+        if let f = t.body, has(f) {
+            // Avenir runs light, so nudge regular text up a step.
+            let w: Font.Weight = f == "Avenir Next" && weight == .regular ? .medium : weight
+            return .custom(f, size: size).weight(w)
+        }
+        return .system(size: size, weight: weight)
+    }
+    /// Corner radius for this theme.
+    static func r(_ base: CGFloat) -> CGFloat { base * current.corners }
 
     static let palette: [(name: String, hex: UInt32)] = [
         ("Clay", 0xC9805F), ("Honey", 0xCB9D45), ("Sage", 0x7C9E78), ("Moss", 0x939B5A),
@@ -193,9 +225,9 @@ private struct HoverButtonBody: View {
         configuration.label
             .foregroundStyle(on ? style.hover : style.base)
             .padding(.horizontal, style.padH).padding(.vertical, style.padV)
-            .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
+            .background(RoundedRectangle(cornerRadius: Theme.r(6), style: .continuous)
                 .fill(style.hover.opacity(configuration.isPressed && enabled ? 0.22 : on ? 0.13 : 0)))
-            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Theme.r(6), style: .continuous))
             .opacity(enabled ? 1 : 0.45)
             .onHover { hovering = $0 }
             .animation(.easeOut(duration: 0.12), value: on)
@@ -222,9 +254,12 @@ private struct CozyButtonBody: View {
         let on = hovering && enabled
         let pressed = configuration.isPressed && enabled
         let primary = style.kind == .primary
-        let shape = RoundedRectangle(cornerRadius: style.small ? 6 : 7, style: .continuous)
+        let look = Theme.look
+        let shape = RoundedRectangle(cornerRadius: look == .studio ? 100 : Theme.r(style.small ? 6 : 7), style: .continuous)
+        // Typewriter buttons are inked boxes with a hard shadow; Notebook ones are drawn in pen.
+        let inked = look == .typewriter || look == .notebook
         configuration.label
-            .font(.system(size: style.small ? 12 : 13, weight: primary ? .semibold : .medium))
+            .font(Theme.body(style.small ? 12 : 13, primary ? .semibold : .medium))
             .foregroundStyle(primary ? Color.white : (on ? style.color : Theme.ink))
             .padding(.horizontal, style.small ? 10 : 14)
             .padding(.vertical, style.small ? 4 : 6)
@@ -235,13 +270,18 @@ private struct CozyButtonBody: View {
                         .overlay(shape.strokeBorder(Color.white.opacity(on && !pressed ? 0.35 : 0), lineWidth: 1))
                         .overlay(shape.fill(Color.black.opacity(pressed ? 0.12 : 0)))
                 } else {
-                    shape.fill(on ? style.color.opacity(pressed ? 0.2 : 0.11) : Theme.ink.opacity(0.06))
-                        .overlay(shape.strokeBorder(on ? style.color.opacity(0.45) : Theme.line))
+                    shape.fill(on ? style.color.opacity(pressed ? 0.2 : 0.11) : Theme.ink.opacity(inked ? 0.02 : 0.06))
+                        .overlay(shape.strokeBorder(on ? style.color.opacity(0.45) : inked ? Theme.ink.opacity(0.75) : Theme.line,
+                                                    lineWidth: inked ? 1.3 : 1))
                 }
             }
             .contentShape(shape)
-            .shadow(color: .black.opacity(on && !pressed ? (primary ? 0.28 : 0.12) : 0), radius: 6, y: 3)
-            .scaleEffect(pressed ? 0.96 : on ? 1.04 : 1)
+            .background {
+                if look == .typewriter { shape.fill(Theme.ink).offset(x: pressed ? 0 : on ? 3 : 2, y: pressed ? 0 : on ? 3 : 2) }
+            }
+            .offset(x: look == .typewriter && pressed ? 2 : 0, y: look == .typewriter && pressed ? 2 : 0)
+            .shadow(color: .black.opacity(look != .typewriter && on && !pressed ? (primary ? 0.28 : 0.12) : 0), radius: 6, y: 3)
+            .scaleEffect(look == .typewriter ? 1 : pressed ? 0.96 : on ? 1.04 : 1)
             .opacity(enabled ? 1 : 0.45)
             .onHover { hovering = $0 }
             .animation(.easeOut(duration: 0.12), value: on)
@@ -269,7 +309,18 @@ struct SectionLabel: View {
     let text: String
     init(_ text: String) { self.text = text }
     var body: some View {
-        Text(text).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.inkSoft)
+        switch Theme.look {
+        case .notebook:
+            Text(text).font(Theme.display(14, .bold)).foregroundStyle(Theme.accent)
+        case .typewriter:
+            Text(text.uppercased()).font(Theme.body(10.5, .semibold)).tracking(1.6).foregroundStyle(Theme.inkSoft)
+        case .studio:
+            Text(text.uppercased()).font(Theme.body(10.5, .bold)).tracking(1).foregroundStyle(Theme.inkSoft)
+        case .library:
+            Text(text).font(Theme.display(13.5, .semibold)).italic().foregroundStyle(Theme.inkSoft)
+        case .paper:
+            Text(text).font(Theme.body(12, .semibold)).foregroundStyle(Theme.inkSoft)
+        }
     }
 }
 
@@ -1269,10 +1320,10 @@ struct ToastView: View {
                         .fontWeight(.semibold)
                     }
                 }
-                .font(.system(size: 13))
+                .font(Theme.body(13))
                 .foregroundStyle(Theme.paper)
                 .padding(.horizontal, 16).padding(.vertical, 10)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.ink))
+                .background(RoundedRectangle(cornerRadius: Theme.r(8), style: .continuous).fill(Theme.ink))
                 .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
                 .id(t.id)
                 .transition(.offset(y: 12).combined(with: .opacity))
@@ -1328,9 +1379,9 @@ struct WeekView: View {
         VStack(spacing: 0) {
             let t = model.weekTitle
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(t.main).font(.system(size: 27, weight: .semibold, design: Theme.serif))
+                Text(t.main).font(Theme.display(27, .semibold))
                     .foregroundStyle(Theme.ink)
-                Text(t.year).font(.system(size: 27, weight: .regular, design: Theme.serif))
+                Text(t.year).font(Theme.display(27, .regular))
                     .foregroundStyle(Theme.inkSoft)
                 Spacer(minLength: 16)
                 if model.exactTimes && !placed.isEmpty {
@@ -1340,7 +1391,7 @@ struct WeekView: View {
                         Text(n == 0 ? "Exact times · no overlaps this week"
                                     : "Exact times · \(spelledCount(n).lowercased()) \(n == 1 ? "overlap" : "overlaps") this week")
                     }
-                    .font(.system(size: 13, weight: n == 0 ? .regular : .medium))
+                    .font(Theme.body(13, n == 0 ? .regular : .medium))
                     .foregroundStyle(n == 0 ? Theme.inkSoft : Theme.accent)
                     .padding(.trailing, 22)
                     .transition(.opacity)
@@ -1351,7 +1402,7 @@ struct WeekView: View {
                         Text(model.events.isEmpty ? "Your week is wide open. Click any time to add a class."
                                                   : "A quiet week. Click any time to add a class.")
                     }
-                    .font(.system(size: 13))
+                    .font(Theme.body(13))
                     .foregroundStyle(Theme.inkSoft)
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -1480,12 +1531,12 @@ struct WeekView: View {
     private func selectionView(_ s: Selection, colW: CGFloat) -> some View {
         let y = CGFloat(s.start) / 60 * hourHeight
         let h = max(CGFloat(s.end - s.start) / 60 * hourHeight - 2, 16)
-        return RoundedRectangle(cornerRadius: 6, style: .continuous)
+        return RoundedRectangle(cornerRadius: Theme.r(6), style: .continuous)
             .fill(Theme.accent.opacity(0.12))
-            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Theme.accent.opacity(0.45), lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: Theme.r(6), style: .continuous).strokeBorder(Theme.accent.opacity(0.45), lineWidth: 1))
             .overlay(alignment: .topLeading) {
                 Text(rangeString(s.start, s.end))
-                    .font(.system(size: 11, weight: .medium))
+                    .font(Theme.body(11, .medium))
                     .monospacedDigit()
                     .foregroundStyle(Theme.accent)
                     .padding(.horizontal, 8).padding(.vertical, 4)
@@ -1558,7 +1609,7 @@ struct WeekView: View {
             .overlay(alignment: .bottom) {
                 if !p.continuation && o.end <= 1440 { resizeHandle(o) }
             }
-            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Theme.r(6), style: .continuous))
             .onTapGesture { model.popoverID = selected ? nil : p.id }
             .accessibilityAction { model.popoverID = p.id }
             .gesture(moveGesture(o, days: days, colW: colW), including: p.continuation ? .subviews : .all)
@@ -1673,7 +1724,7 @@ struct WeekView: View {
                 let ci = d.occ.event.colorIndex
                 let y = CGFloat(t.start) / 60 * hourHeight
                 let h = max(CGFloat(min(t.end, 1440) - t.start) / 60 * hourHeight - 2, minReadableHeight - 2)
-                let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+                let shape = RoundedRectangle(cornerRadius: Theme.r(6), style: .continuous)
                 let x = CGFloat(i) * colW + colW / 2
                 let snap = Animation.snappy(duration: 0.14)
 
@@ -1716,7 +1767,7 @@ struct WeekView: View {
             Text(rangeString(start, end)).monospacedDigit()
             Text(durationString(end - start)).foregroundStyle(Theme.inkSoft)
         }
-        .font(.system(size: 11.5, weight: .medium))
+        .font(Theme.body(11.5, .medium))
         .foregroundStyle(Theme.ink)
         .lineLimit(1)
         .fixedSize()
@@ -1741,10 +1792,10 @@ struct DayHeader: View {
                 let isPast = k < today
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(d.formatted(.dateTime.weekday(.abbreviated)))
-                        .font(.system(size: 12, weight: .medium))
+                        .font(Theme.body(12, .medium))
                         .foregroundStyle(isToday ? Theme.accent : Theme.inkSoft)
                     Text(d.formatted(.dateTime.day()))
-                        .font(.system(size: 19, weight: isToday ? .semibold : .regular))
+                        .font(Theme.body(19, isToday ? .semibold : .regular))
                         .monospacedDigit()
                         .foregroundStyle(isToday ? Theme.accent : (isPast ? Theme.inkSoft : Theme.ink))
                 }
@@ -1791,7 +1842,7 @@ struct TimeGutter: View {
                         // An hour label steps aside when the current time is written right on top of it.
                         if h > 0 && !(nowMin.map { abs($0 - h * 60) < 16 } ?? false) {
                             Text(hourLabel(h))
-                                .font(.system(size: 10.5, weight: h == 12 ? .semibold : .regular))
+                                .font(Theme.body(10.5, h == 12 ? .semibold : .regular))
                                 .monospacedDigit()
                                 .foregroundStyle(Theme.inkSoft)
                                 .offset(y: -7)
@@ -1805,7 +1856,7 @@ struct TimeGutter: View {
             // The current time, written where the hours are, so "now" is easy to find.
             if let m = nowMin {
                 Text(now.formatted(date: .omitted, time: .shortened))
-                    .font(.system(size: 10.5, weight: .semibold))
+                    .font(Theme.body(10.5, .semibold))
                     .monospacedDigit()
                     .foregroundStyle(Theme.accent)
                     .padding(.trailing, 10)
@@ -1911,7 +1962,7 @@ struct EventCard: View {
         let ci = e.colorIndex
         let compact = height < 40
         let tiny = height < 16
-        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Theme.r(6), style: .continuous)
         ZStack(alignment: .topLeading) {
             shape.fill(Theme.fill(ci, strong: hover || lifted || selected))
             Rectangle().fill(Theme.color(ci)).frame(width: 3)
@@ -1928,25 +1979,25 @@ struct EventCard: View {
                 } else {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(e.name)
-                            .font(.system(size: 12.5, weight: .semibold))
+                            .font(Theme.body(12.5, .semibold))
                             .lineLimit(height > 70 ? 2 : 1)
                         HStack(spacing: 4) {
                             Text(continuation ? "until \(clockString(end))" : rangeString(start, end)).monospacedDigit()
                             if e.repeatsWeekly {
-                                Image(systemName: "arrow.clockwise").font(.system(size: 8.5, weight: .semibold))
+                                Image(systemName: "arrow.clockwise").font(Theme.body(8.5, .semibold))
                                     .accessibilityHidden(true)
                             }
                         }
-                        .font(.system(size: 11))
+                        .font(Theme.body(11))
                         .opacity(0.78)
                         .lineLimit(1)
                         if !e.topic.isEmpty && height > 62 {
-                            Text(e.topic).font(.system(size: 11)).opacity(0.78).lineLimit(2).padding(.top, 1)
+                            Text(e.topic).font(Theme.body(11)).opacity(0.78).lineLimit(2).padding(.top, 1)
                         }
                     }
                 }
             }
-            .font(.system(size: 12))
+            .font(Theme.body(12))
             .foregroundStyle(Theme.ink(ci))
             .padding(.leading, 9).padding(.trailing, 6)
             .padding(.vertical, compact ? 3 : 6)
@@ -1955,7 +2006,7 @@ struct EventCard: View {
         .overlay(alignment: .topTrailing) {
             if overlapMark && !tiny {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.system(size: 8.5, weight: .bold))
+                    .font(Theme.body(8.5, .bold))
                     .foregroundStyle(Theme.accent)
                     .padding(.top, compact ? 4 : 6).padding(.trailing, 5)
                     .accessibilityHidden(true)
@@ -1993,11 +2044,11 @@ struct EventDetail: View {
                 Circle().fill(e.color).frame(width: 9, height: 9).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
                 VStack(alignment: .leading, spacing: 3) {
                     Text(e.name)
-                        .font(.system(size: 19, weight: .semibold, design: Theme.serif))
+                        .font(Theme.display(19, .semibold))
                         .foregroundStyle(Theme.ink)
                         .fixedSize(horizontal: false, vertical: true)
                     if !e.topic.isEmpty {
-                        Text(e.topic).font(.system(size: 13)).foregroundStyle(Theme.inkSoft)
+                        Text(e.topic).font(Theme.body(13)).foregroundStyle(Theme.inkSoft)
                     }
                 }
                 Spacer(minLength: 10)
@@ -2030,7 +2081,7 @@ struct EventDetail: View {
                     Text(e.repeatText).foregroundStyle(Theme.inkSoft)
                 }
             }
-            .font(.system(size: 13))
+            .font(Theme.body(13))
             .padding(.top, 14)
             .padding(.leading, 18)
 
@@ -2045,14 +2096,14 @@ struct EventDetail: View {
 
             if !e.notes.isEmpty {
                 Text(linkified(e.notes))
-                    .font(.system(size: 13))
+                    .font(Theme.body(13))
                     .lineSpacing(3)
                     .foregroundStyle(Theme.ink)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.sidebar))
+                    .background(RoundedRectangle(cornerRadius: Theme.r(8), style: .continuous).fill(Theme.sidebar))
                     .padding(.top, 16)
             }
 
@@ -2074,13 +2125,13 @@ struct LinkRow: View {
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: link.isVideo ? "video" : "link")
-                .font(.system(size: 12))
+                .font(Theme.body(12))
                 .foregroundStyle(Theme.inkSoft)
                 .frame(width: 18)
             VStack(alignment: .leading, spacing: 1) {
-                Text(link.title).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.ink).lineLimit(1)
+                Text(link.title).font(Theme.body(13, .medium)).foregroundStyle(Theme.ink).lineLimit(1)
                 if !link.label.isEmpty {
-                    Text(link.host).font(.system(size: 11)).foregroundStyle(Theme.inkSoft)
+                    Text(link.host).font(Theme.body(11)).foregroundStyle(Theme.inkSoft)
                         .lineLimit(1).truncationMode(.middle)
                 }
             }
@@ -2090,7 +2141,7 @@ struct LinkRow: View {
                 withAnimation { copied = true }
                 Task { try? await Task.sleep(for: .seconds(1.5)); withAnimation { copied = false } }
             } label: {
-                Image(systemName: copied ? "checkmark" : "doc.on.doc").font(.system(size: 12))
+                Image(systemName: copied ? "checkmark" : "doc.on.doc").font(Theme.body(12))
             }
             .buttonStyle(HoverButtonStyle())
             .foregroundStyle(Theme.inkSoft)
@@ -2176,10 +2227,10 @@ struct EditorSheet: View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(d.editingID == nil ? "New class" : "Edit class")
-                    .font(.system(size: 22, weight: .semibold, design: Theme.serif))
+                    .font(Theme.display(22, .semibold))
                     .foregroundStyle(Theme.ink)
                 Text(d.day.formatted(.dateTime.weekday(.wide).month(.wide).day()) + " · " + rangeString(d.start, endMinutes))
-                    .font(.system(size: 13))
+                    .font(Theme.body(13))
                     .monospacedDigit()
                     .foregroundStyle(Theme.inkSoft)
             }
@@ -2205,7 +2256,7 @@ struct EditorSheet: View {
                                 .menuIndicator(.hidden)
                                 .fixedSize()
                                 .padding(.horizontal, 4).padding(.vertical, 2)
-                                .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .background(RoundedRectangle(cornerRadius: Theme.r(6), style: .continuous)
                                     .fill(Theme.accent.opacity(menuHover ? 0.13 : 0)))
                                 .tint(menuHover ? Theme.accent : Theme.inkSoft)
                                 .onHover { menuHover = $0 }
@@ -2226,7 +2277,7 @@ struct EditorSheet: View {
                                     Circle().fill(Theme.color(i))
                                         .frame(width: 18, height: 18)
                                         .overlay {
-                                            if on { Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(.white) }
+                                            if on { Image(systemName: "checkmark").font(Theme.body(9, .bold)).foregroundStyle(.white) }
                                         }
                                         .padding(3)
                                         .contentShape(Circle())
@@ -2273,7 +2324,7 @@ struct EditorSheet: View {
                             Button {
                                 withAnimation(.snappy) { d.links.removeAll { $0.id == link.id } }
                             } label: {
-                                Image(systemName: "xmark").font(.system(size: 10, weight: .semibold))
+                                Image(systemName: "xmark").font(Theme.body(10, .semibold))
                             }
                             .buttonStyle(HoverButtonStyle(hover: .red))
                             .foregroundStyle(Theme.inkSoft)
@@ -2295,7 +2346,7 @@ struct EditorSheet: View {
 
                 Section("Notes") {
                     TextEditor(text: $d.notes)
-                        .font(.system(size: 13))
+                        .font(Theme.body(13))
                         .frame(minHeight: 72)
                         .scrollContentBackground(.hidden)
                 }
@@ -2335,8 +2386,8 @@ struct EditorSheet: View {
         .frame(width: 500)
         .frame(maxHeight: 680)
         .background(Theme.paper)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.line))
+        .clipShape(RoundedRectangle(cornerRadius: Theme.r(12), style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.r(12), style: .continuous).strokeBorder(Theme.line))
         .shadow(color: .black.opacity(0.18), radius: 24, y: 10)
         .padding(.vertical, 16)
         .tint(Theme.accent)
@@ -2388,9 +2439,9 @@ struct WeekdayPicker: View {
                     if on { selection.remove(wd) } else { selection.insert(wd) }
                 } label: {
                     Text(Calendar.current.shortWeekdaySymbols[wd - 1].prefix(2))
-                        .font(.system(size: 11.5, weight: on ? .semibold : .regular))
+                        .font(Theme.body(11.5, on ? .semibold : .regular))
                         .frame(width: 30, height: 24)
-                        .background(RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .background(RoundedRectangle(cornerRadius: Theme.r(5), style: .continuous)
                             .fill(on ? Theme.accent.opacity(0.16) : Theme.ink.opacity(0.05)))
                         .foregroundStyle(on ? Theme.accent : Theme.inkSoft)
                         .contentShape(Rectangle())
@@ -2426,7 +2477,7 @@ struct SidebarView: View {
             HStack {
                 SettingsLink {
                     Label("Settings", systemImage: "gearshape")
-                        .font(.system(size: 12.5))
+                        .font(Theme.body(12.5))
                 }
                 .buttonStyle(HoverButtonStyle(padH: 8, padV: 5))
                 .help("Settings (⌘,)")
@@ -2436,7 +2487,26 @@ struct SidebarView: View {
             .background(Theme.sidebar)
             .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
         }
-        .background(Theme.sidebar)
+        .background(SidebarPaper())
+    }
+}
+
+/// The sidebar's background. In the Notebook theme it's ruled paper with a red margin line.
+struct SidebarPaper: View {
+    var body: some View {
+        if Theme.look == .notebook {
+            Canvas { ctx, size in
+                var y: CGFloat = 23.5
+                while y < size.height {
+                    ctx.fill(Path(CGRect(x: 0, y: y, width: size.width, height: 1)), with: .color(Theme.accent.opacity(0.13)))
+                    y += 24
+                }
+                ctx.fill(Path(CGRect(x: 7, y: 0, width: 1.5, height: size.height)), with: .color(Color(hex: 0xE08A8A).opacity(0.55)))
+            }
+            .background(Theme.sidebar)
+        } else {
+            Theme.sidebar
+        }
     }
 }
 
@@ -2454,11 +2524,11 @@ struct Greeting: View {
                 : left == 0 ? "That's everything for today."
                 : "\(spelledCount(left)) \(left == 1 ? "class" : "classes") left today."
             VStack(alignment: .leading, spacing: 3) {
-                Text(hello).font(.system(size: 13)).foregroundStyle(Theme.inkSoft)
+                Text(hello).font(Theme.body(13)).foregroundStyle(Theme.inkSoft)
                 Text(ctx.date.formatted(.dateTime.weekday(.wide).month(.wide).day()))
-                    .font(.system(size: 21, weight: .semibold, design: Theme.serif))
+                    .font(Theme.display(21, .semibold))
                     .foregroundStyle(Theme.ink)
-                Text(summary).font(.system(size: 13)).foregroundStyle(Theme.inkSoft).padding(.top, 2)
+                Text(summary).font(Theme.body(13)).foregroundStyle(Theme.inkSoft).padding(.top, 2)
             }
         }
     }
@@ -2483,7 +2553,7 @@ struct UpNext: View {
                 } else {
                     Text(model.events.isEmpty ? "Your next class will show up here, ready to join."
                                               : "Nothing in the next two weeks.")
-                        .font(.system(size: 13))
+                        .font(Theme.body(13))
                         .foregroundStyle(Theme.inkSoft)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -2495,18 +2565,18 @@ struct UpNext: View {
         let e = u.occ.event
         let live = u.start <= now
         return HStack(alignment: .top, spacing: 11) {
-            RoundedRectangle(cornerRadius: 1.5).fill(e.color).frame(width: 3)
+            RoundedRectangle(cornerRadius: Theme.r(1.5)).fill(e.color).frame(width: 3)
             VStack(alignment: .leading, spacing: 3) {
                 Text(e.name)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(Theme.body(15, .semibold))
                     .foregroundStyle(Theme.ink)
                     .lineLimit(2)
                 Text(live ? "Happening now · until \(clockString(e.end))" : "\(whenText(u, now: now)) · \(rangeString(e.start, e.end))")
-                    .font(.system(size: 12))
+                    .font(Theme.body(12))
                     .monospacedDigit()
                     .foregroundStyle(live ? Theme.accent : Theme.inkSoft)
                 if !e.topic.isEmpty {
-                    Text(e.topic).font(.system(size: 12)).foregroundStyle(Theme.inkSoft).lineLimit(2)
+                    Text(e.topic).font(Theme.body(12)).foregroundStyle(Theme.inkSoft).lineLimit(2)
                 }
                 if let link = e.links.first {
                     Button { link.open() } label: {
@@ -2529,11 +2599,11 @@ struct UpNext: View {
             : cal.isDateInTomorrow(u.start) ? "Tmrw" : u.start.formatted(.dateTime.weekday(.abbreviated))
         return Button { model.reveal(u.occ) } label: {
             HStack(spacing: 8) {
-                Text(day).font(.system(size: 12)).foregroundStyle(Theme.inkSoft).frame(width: 38, alignment: .leading)
+                Text(day).font(Theme.body(12)).foregroundStyle(Theme.inkSoft).frame(width: 38, alignment: .leading)
                 Circle().fill(u.occ.event.color).frame(width: 6, height: 6)
-                Text(u.occ.event.name).font(.system(size: 13)).foregroundStyle(Theme.ink).lineLimit(1)
+                Text(u.occ.event.name).font(Theme.body(13)).foregroundStyle(Theme.ink).lineLimit(1)
                 Spacer(minLength: 6)
-                Text(clockString(u.occ.start)).font(.system(size: 12)).monospacedDigit().foregroundStyle(Theme.inkSoft)
+                Text(clockString(u.occ.start)).font(Theme.body(12)).monospacedDigit().foregroundStyle(Theme.inkSoft)
             }
             .contentShape(Rectangle())
         }
@@ -2570,9 +2640,9 @@ struct MiniMonth: View {
         VStack(spacing: 2) {
             HStack(alignment: .firstTextBaseline, spacing: 5) {
                 Text(month.formatted(.dateTime.month(.wide)))
-                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.ink)
+                    .font(Theme.body(13, .semibold)).foregroundStyle(Theme.ink)
                 Text(month.formatted(.dateTime.year()))
-                    .font(.system(size: 13)).foregroundStyle(Theme.inkSoft)
+                    .font(Theme.body(13)).foregroundStyle(Theme.inkSoft)
                 Spacer()
                 Button { stepMonth(-1) } label: { Image(systemName: "chevron.left") }
                     .help("Previous month")
@@ -2580,13 +2650,13 @@ struct MiniMonth: View {
                     .help("Next month")
             }
             .buttonStyle(HoverButtonStyle(padH: 4))
-            .font(.system(size: 11, weight: .semibold))
+            .font(Theme.body(11, .semibold))
             .foregroundStyle(Theme.inkSoft)
             .padding(.bottom, 8)
             HStack(spacing: 0) {
                 ForEach(Day.weekdayOrder, id: \.self) { wd in
                     Text(cal.veryShortWeekdaySymbols[wd - 1])
-                        .font(.system(size: 10, weight: .medium))
+                        .font(Theme.body(10, .medium))
                         .foregroundStyle(Theme.inkFaint)
                         .frame(maxWidth: .infinity)
                 }
@@ -2601,7 +2671,7 @@ struct MiniMonth: View {
                 .padding(.vertical, 1)
                 .background {
                     if shown.contains(Day.key(days[r * 7])) {
-                        RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.ink.opacity(0.055))
+                        RoundedRectangle(cornerRadius: Theme.r(6), style: .continuous).fill(Theme.ink.opacity(0.055))
                     }
                 }
             }
@@ -2619,7 +2689,7 @@ struct MiniMonth: View {
         return Button { model.jump(to: d) } label: {
             VStack(spacing: 1) {
                 Text(d.formatted(.dateTime.day()))
-                    .font(.system(size: 11.5, weight: isToday ? .bold : .regular))
+                    .font(Theme.body(11.5, isToday ? .bold : .regular))
                     .monospacedDigit()
                     .foregroundStyle(isToday ? Theme.accent : inMonth ? Theme.ink : Theme.inkFaint)
                     .frame(width: 24, height: 22)
@@ -2647,7 +2717,7 @@ struct ClassList: View {
             let list = model.classSummaries
             if list.isEmpty {
                 Text("Each class you add gets a row here. You can hide one for a while, or change its color.")
-                    .font(.system(size: 13))
+                    .font(Theme.body(13))
                     .foregroundStyle(Theme.inkSoft)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -2666,28 +2736,28 @@ struct ClassRow: View {
         let isHidden = model.hidden.contains(s.id)
         HStack(spacing: 9) {
             Circle().fill(Theme.color(s.colorIndex)).frame(width: 8, height: 8)
-            Text(s.name).font(.system(size: 13)).foregroundStyle(Theme.ink).lineLimit(1)
+            Text(s.name).font(Theme.body(13)).foregroundStyle(Theme.ink).lineLimit(1)
             Spacer(minLength: 6)
             if hover || isHidden {
                 Button { model.jumpTo(classKey: s.id) } label: {
-                    Image(systemName: "arrow.right.circle").font(.system(size: 11))
+                    Image(systemName: "arrow.right.circle").font(Theme.body(11))
                 }
                 .buttonStyle(HoverButtonStyle(padH: 4, padV: 2))
                 .foregroundStyle(Theme.inkSoft)
                 .help("Jump to \(s.name)’s next class")
                 Button { model.toggleHidden(s.id) } label: {
-                    Image(systemName: isHidden ? "eye.slash" : "eye").font(.system(size: 11))
+                    Image(systemName: isHidden ? "eye.slash" : "eye").font(Theme.body(11))
                 }
                 .buttonStyle(HoverButtonStyle(padH: 4, padV: 2))
                 .foregroundStyle(Theme.inkSoft)
                 .help(isHidden ? "Show \(s.name) on the calendar" : "Hide \(s.name) from the calendar")
             } else {
-                Text(s.schedule).font(.system(size: 11.5)).foregroundStyle(Theme.inkSoft).lineLimit(1)
+                Text(s.schedule).font(Theme.body(11.5)).foregroundStyle(Theme.inkSoft).lineLimit(1)
             }
         }
         .frame(height: 22)
         .padding(.horizontal, 8).padding(.vertical, 2)
-        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(hover ? Theme.ink.opacity(0.05) : .clear))
+        .background(RoundedRectangle(cornerRadius: Theme.r(6), style: .continuous).fill(hover ? Theme.ink.opacity(0.05) : .clear))
         .opacity(isHidden ? 0.5 : 1)
         .padding(.horizontal, -8)
         .contentShape(Rectangle())
@@ -2728,7 +2798,7 @@ struct HomeworkList: View {
                     SectionLabel("Homework")
                     Spacer()
                     Button { adding = Homework(title: "", due: Day.add(today, 1)) } label: {
-                        Image(systemName: "plus").font(.system(size: 11, weight: .semibold))
+                        Image(systemName: "plus").font(Theme.body(11, .semibold))
                     }
                     .buttonStyle(HoverButtonStyle(padH: 4, padV: 2))
                     .foregroundStyle(Theme.inkSoft)
@@ -2740,7 +2810,7 @@ struct HomeworkList: View {
                 .padding(.bottom, 4)
                 if items.isEmpty {
                     Text("Nothing due. Add homework with +, or from a class's details.")
-                        .font(.system(size: 13))
+                        .font(Theme.body(13))
                         .foregroundStyle(Theme.inkSoft)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -2764,7 +2834,7 @@ struct HomeworkRow: View {
         HStack(alignment: .top, spacing: 9) {
             Button { model.toggleHomework(item.id) } label: {
                 Image(systemName: item.done ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 14))
+                    .font(Theme.body(14))
                     .foregroundStyle(item.done ? color : color.opacity(0.9))
             }
             .buttonStyle(.plain)
@@ -2772,7 +2842,7 @@ struct HomeworkRow: View {
             .padding(.top, 1)
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title)
-                    .font(.system(size: 13))
+                    .font(Theme.body(13))
                     .strikethrough(item.done, color: Theme.inkFaint)
                     .foregroundStyle(item.done ? Theme.inkFaint : Theme.ink)
                     .lineLimit(2)
@@ -2781,14 +2851,14 @@ struct HomeworkRow: View {
                     if !compact, let name = model.className(item.classKey) { Text(name + " · ") }
                     Text(due.text).foregroundStyle(!item.done && due.urgent ? Theme.accent : Theme.inkSoft)
                 }
-                .font(.system(size: 11.5))
+                .font(Theme.body(11.5))
                 .foregroundStyle(Theme.inkSoft)
                 .lineLimit(1)
             }
             Spacer(minLength: 4)
         }
         .padding(.vertical, 4).padding(.horizontal, 8)
-        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(hover ? Theme.ink.opacity(0.05) : .clear))
+        .background(RoundedRectangle(cornerRadius: Theme.r(6), style: .continuous).fill(hover ? Theme.ink.opacity(0.05) : .clear))
         .padding(.horizontal, -8)
         .contentShape(Rectangle())
         .onHover { hover = $0 }
@@ -2815,7 +2885,7 @@ struct HomeworkForm: View {
         let due = Binding<Date>(get: { Day.date(item.due) }, set: { item.due = Day.key($0) })
         VStack(alignment: .leading, spacing: 14) {
             Text(isNew ? "New homework" : "Edit homework")
-                .font(.system(size: 17, weight: .semibold, design: Theme.serif))
+                .font(Theme.display(17, .semibold))
                 .foregroundStyle(Theme.ink)
             TextField("What's due?", text: $item.title)
                 .textFieldStyle(.roundedBorder)
@@ -2835,9 +2905,9 @@ struct HomeworkForm: View {
                     DatePicker("Due", selection: due, displayedComponents: .date).labelsHidden()
                 }
             }
-            .font(.system(size: 13))
+            .font(Theme.body(13))
             if isNew, !item.classKey.isEmpty, model.nextMeetingDay(ofClass: item.classKey, after: Day.key(Date())) == item.due {
-                Text("Due at the next class.").font(.system(size: 11.5)).foregroundStyle(Theme.inkSoft)
+                Text("Due at the next class.").font(Theme.body(11.5)).foregroundStyle(Theme.inkSoft)
             }
             HStack {
                 if !isNew {
@@ -2886,12 +2956,12 @@ struct ClassHomework: View {
             SectionLabel("Homework").padding(.bottom, 2)
             ForEach(items) { h in HomeworkRow(item: h, today: today, compact: true).environmentObject(model) }
             HStack(spacing: 8) {
-                Image(systemName: "plus").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.inkFaint)
+                Image(systemName: "plus").font(Theme.body(11, .semibold)).foregroundStyle(Theme.inkFaint)
                     .frame(width: 14)
                 TextField("Add homework due \(dueText(nextDay, today: today).text.replacingOccurrences(of: "Due ", with: ""))",
                           text: $newTitle)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 13))
+                    .font(Theme.body(13))
                     .onSubmit {
                         let t = newTitle.trimmingCharacters(in: .whitespaces)
                         guard !t.isEmpty else { return }
@@ -2934,10 +3004,10 @@ struct StartingSoonBanner: View {
             : secs > -60 ? "Starting now · \(rangeString(e.start, e.end))"
             : "Started \(-secs / 60) min ago · until \(clockString(e.end))"
         return HStack(spacing: 12) {
-            Image(systemName: "bell").font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.ink(e.colorIndex))
+            Image(systemName: "bell").font(Theme.body(14, .medium)).foregroundStyle(Theme.ink(e.colorIndex))
             VStack(alignment: .leading, spacing: 2) {
-                Text(e.name).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.ink(e.colorIndex)).lineLimit(1)
-                Text(status).font(.system(size: 12)).monospacedDigit().foregroundStyle(Theme.ink(e.colorIndex).opacity(0.8))
+                Text(e.name).font(Theme.body(14, .semibold)).foregroundStyle(Theme.ink(e.colorIndex)).lineLimit(1)
+                Text(status).font(Theme.body(12)).monospacedDigit().foregroundStyle(Theme.ink(e.colorIndex).opacity(0.8))
             }
             Spacer(minLength: 12)
             Button("Details") { model.reveal(u.occ) }
@@ -2950,15 +3020,15 @@ struct StartingSoonBanner: View {
                 .help(link.url)
             }
             Button { withAnimation(.snappy) { _ = model.dismissedBanners.insert(u.id) } } label: {
-                Image(systemName: "xmark").font(.system(size: 10, weight: .semibold))
+                Image(systemName: "xmark").font(Theme.body(10, .semibold))
             }
             .buttonStyle(HoverButtonStyle(padH: 5, padV: 4))
             .foregroundStyle(Theme.ink(e.colorIndex).opacity(0.7))
             .help("Hide this")
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.fill(e.colorIndex)))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(e.color.opacity(0.45)))
+        .background(RoundedRectangle(cornerRadius: Theme.r(10), style: .continuous).fill(Theme.fill(e.colorIndex)))
+        .overlay(RoundedRectangle(cornerRadius: Theme.r(10), style: .continuous).strokeBorder(e.color.opacity(0.45)))
         .padding(.leading, gutterWidth + 10).padding(.trailing, 22).padding(.bottom, 12)
     }
 }
@@ -3223,8 +3293,8 @@ struct ImportCard: View {
             .padding(22)
             .frame(width: 460)
             .background(Theme.paper)
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.line))
+            .clipShape(RoundedRectangle(cornerRadius: Theme.r(12), style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Theme.r(12), style: .continuous).strokeBorder(Theme.line))
             .shadow(color: .black.opacity(0.2), radius: 24, y: 10)
             .tint(Theme.accent)
         }
@@ -3233,12 +3303,12 @@ struct ImportCard: View {
     private func close() { model.importPreview = nil; model.showingImport = false }
 
     @ViewBuilder private var start: some View {
-        Text("Import a calendar").font(.system(size: 20, weight: .semibold, design: Theme.serif)).foregroundStyle(Theme.ink)
+        Text("Import a calendar").font(Theme.display(20, .semibold)).foregroundStyle(Theme.ink)
         Text("Bring classes in from Google Calendar, Apple Calendar, Outlook or any .ics file. You’ll pick which ones to add.")
-            .font(.system(size: 13)).foregroundStyle(Theme.inkSoft).fixedSize(horizontal: false, vertical: true)
+            .font(Theme.body(13)).foregroundStyle(Theme.inkSoft).fixedSize(horizontal: false, vertical: true)
         Button("Choose a .ics File…") { model.importCalendarFile() }.buttonStyle(CozyButtonStyle())
         Rectangle().fill(Theme.line).frame(height: 1).padding(.vertical, 2)
-        Text("Or paste a calendar link").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.inkSoft)
+        Text("Or paste a calendar link").font(Theme.body(12, .semibold)).foregroundStyle(Theme.inkSoft)
         HStack {
             TextField("https://… or webcal://…", text: $link).textFieldStyle(.roundedBorder).onSubmit(fetch)
             Button(loading ? "Getting…" : "Get Classes", action: fetch)
@@ -3246,8 +3316,8 @@ struct ImportCard: View {
                 .disabled(link.trimmingCharacters(in: .whitespaces).isEmpty || loading)
         }
         Text("In Google Calendar: Settings → your calendar → “Secret address in iCal format”.")
-            .font(.system(size: 11.5)).foregroundStyle(Theme.inkSoft).fixedSize(horizontal: false, vertical: true)
-        if let problem { Text(problem).font(.system(size: 12)).foregroundStyle(Theme.accent) }
+            .font(Theme.body(11.5)).foregroundStyle(Theme.inkSoft).fixedSize(horizontal: false, vertical: true)
+        if let problem { Text(problem).font(Theme.body(12)).foregroundStyle(Theme.accent) }
         HStack { Spacer(); Button("Cancel", action: close).buttonStyle(CozyButtonStyle()).keyboardShortcut(.cancelAction) }
     }
 
@@ -3263,17 +3333,17 @@ struct ImportCard: View {
     @ViewBuilder private var preview: some View {
         let p = model.importPreview!
         let count = p.items.filter(\.include).count
-        Text("Pick classes to add").font(.system(size: 20, weight: .semibold, design: Theme.serif)).foregroundStyle(Theme.ink)
+        Text("Pick classes to add").font(Theme.display(20, .semibold)).foregroundStyle(Theme.ink)
         HStack {
             Text("\(p.items.count) found in \(p.source)" + (p.skipped > 0 ? " · \(p.skipped) all-day or unusual events left out" : ""))
-                .font(.system(size: 12.5)).foregroundStyle(Theme.inkSoft).lineLimit(2)
+                .font(Theme.body(12.5)).foregroundStyle(Theme.inkSoft).lineLimit(2)
             Spacer()
             Button(count == p.items.count ? "Select None" : "Select All") {
                 let all = count != p.items.count
                 for i in model.importPreview!.items.indices { model.importPreview!.items[i].include = all }
             }
             .buttonStyle(HoverButtonStyle(base: Theme.accent, padH: 6))
-            .font(.system(size: 12))
+            .font(Theme.body(12))
         }
         ScrollView {
             VStack(spacing: 2) {
@@ -3285,16 +3355,16 @@ struct ImportCard: View {
                     } label: {
                         HStack(spacing: 10) {
                             Image(systemName: c.include ? "checkmark.square.fill" : "square")
-                                .font(.system(size: 14)).foregroundStyle(c.include ? Theme.accent : Theme.inkFaint)
+                                .font(Theme.body(14)).foregroundStyle(c.include ? Theme.accent : Theme.inkFaint)
                             Circle().fill(Theme.color(c.event.colorIndex)).frame(width: 8, height: 8)
                             VStack(alignment: .leading, spacing: 1) {
-                                Text(c.event.name).font(.system(size: 13)).foregroundStyle(Theme.ink).lineLimit(1)
-                                Text(c.summary).font(.system(size: 11.5)).foregroundStyle(Theme.inkSoft).lineLimit(1)
+                                Text(c.event.name).font(Theme.body(13)).foregroundStyle(Theme.ink).lineLimit(1)
+                                Text(c.summary).font(Theme.body(11.5)).foregroundStyle(Theme.inkSoft).lineLimit(1)
                             }
                             Spacer()
                             if !c.event.links.isEmpty {
                                 Image(systemName: c.event.links[0].isVideo ? "video" : "link")
-                                    .font(.system(size: 11)).foregroundStyle(Theme.inkSoft)
+                                    .font(Theme.body(11)).foregroundStyle(Theme.inkSoft)
                             }
                         }
                         .padding(.vertical, 5).padding(.horizontal, 8)
@@ -3305,7 +3375,7 @@ struct ImportCard: View {
             }
         }
         .frame(maxHeight: 330)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.sidebar))
+        .background(RoundedRectangle(cornerRadius: Theme.r(8), style: .continuous).fill(Theme.sidebar))
         HStack {
             Button("Back") { model.importPreview = nil }.buttonStyle(HoverButtonStyle(padH: 7))
             Spacer()
@@ -3329,15 +3399,15 @@ struct MenuBarView: View {
             VStack(alignment: .leading, spacing: 12) {
                 SectionLabel("Up next")
                 if items.isEmpty {
-                    Text("No classes in the next two weeks.").font(.system(size: 13)).foregroundStyle(Theme.inkSoft)
+                    Text("No classes in the next two weeks.").font(Theme.body(13)).foregroundStyle(Theme.inkSoft)
                 }
                 ForEach(items) { u in
                     HStack(spacing: 10) {
-                        RoundedRectangle(cornerRadius: 1.5).fill(u.occ.event.color).frame(width: 3, height: 30)
+                        RoundedRectangle(cornerRadius: Theme.r(1.5)).fill(u.occ.event.color).frame(width: 3, height: 30)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(u.occ.event.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.ink).lineLimit(1)
+                            Text(u.occ.event.name).font(Theme.body(13, .semibold)).foregroundStyle(Theme.ink).lineLimit(1)
                             Text("\(whenText(u, now: ctx.date)) · \(clockString(u.occ.start))")
-                                .font(.system(size: 11.5)).monospacedDigit().foregroundStyle(Theme.inkSoft)
+                                .font(Theme.body(11.5)).monospacedDigit().foregroundStyle(Theme.inkSoft)
                         }
                         Spacer(minLength: 8)
                         if let link = u.occ.event.links.first {
@@ -3356,7 +3426,7 @@ struct MenuBarView: View {
                     Button("Quit") { NSApp.terminate(nil) }
                 }
                 .buttonStyle(HoverButtonStyle(base: Theme.ink, padH: 6))
-                .font(.system(size: 12.5))
+                .font(Theme.body(12.5))
                 .foregroundStyle(Theme.inkSoft)
             }
             .padding(16)
@@ -3781,7 +3851,7 @@ struct SettingsView: View {
     private var tabs: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text("Settings")
-                .font(.system(size: 20, weight: .semibold, design: Theme.serif))
+                .font(Theme.display(20, .semibold))
                 .foregroundStyle(Theme.ink)
                 .padding(.horizontal, 10).padding(.bottom, 12)
             ForEach(SettingsSection.allCases) { sec in
@@ -3789,17 +3859,17 @@ struct SettingsView: View {
                 Button { jump(to: sec) } label: {
                     HStack(spacing: 9) {
                         Image(systemName: sec.icon)
-                            .font(.system(size: 12.5))
+                            .font(Theme.body(12.5))
                             .frame(width: 18)
                             .foregroundStyle(on ? Theme.accent : Theme.inkSoft)
                         Text(sec.title)
-                            .font(.system(size: 13, weight: on ? .semibold : .regular))
+                            .font(Theme.body(13, on ? .semibold : .regular))
                             .foregroundStyle(Theme.ink)
                         Spacer(minLength: 0)
                     }
                     .padding(.horizontal, 10).padding(.vertical, 7)
                     .background(on ? Theme.accent.opacity(0.12) : hoverTab == sec ? Theme.ink.opacity(0.06) : .clear,
-                                in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                                in: RoundedRectangle(cornerRadius: Theme.r(7), style: .continuous))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -3827,11 +3897,11 @@ struct SettingsView: View {
     private func section(_ sec: SettingsSection) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(sec.title)
-                .font(.system(size: 17, weight: .semibold, design: Theme.serif))
+                .font(Theme.display(17, .semibold))
                 .foregroundStyle(Theme.ink)
             VStack(spacing: 0) { rows(sec) }
-                .background(Theme.sidebar.opacity(0.55), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.line))
+                .background(Theme.sidebar.opacity(0.55), in: RoundedRectangle(cornerRadius: Theme.r(10), style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: Theme.r(10), style: .continuous).strokeBorder(Theme.line))
         }
     }
 
@@ -3849,9 +3919,15 @@ struct SettingsView: View {
                 }
             }
             RowDivider()
-            SettingRow("Theme", note: "Colors for the page, text and buttons. Class colors stay the same.") {
-                ThemePicker()
+            // The theme tiles get a full-width row of their own, under the title.
+            VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Theme").font(Theme.body(13)).foregroundStyle(Theme.ink)
+                    Text("Fonts, colors and shapes. Class colors stay the same.").font(Theme.body(11.5)).foregroundStyle(Theme.inkSoft)
+                }
+                ThemePicker().frame(maxWidth: .infinity, alignment: .leading)
             }
+            .padding(.horizontal, 14).padding(.vertical, 10)
             RowDivider()
             SettingRow("Week starts on") {
                 Picker("", selection: $weekStartsMonday) {
@@ -3926,7 +4002,7 @@ struct SettingsView: View {
         case .backup:
             SettingRow("Saved in") {
                 Text((model.fileURL.path as NSString).abbreviatingWithTildeInPath)
-                    .font(.system(size: 12))
+                    .font(Theme.body(12))
                     .foregroundStyle(Theme.inkSoft)
                     .textSelection(.enabled)
                     .lineLimit(1).truncationMode(.middle)
@@ -3966,7 +4042,7 @@ extension SettingsView {
             VStack(alignment: .leading, spacing: 10) {
                 Text(creatingAccount ? "Make an account to keep the same classes here and in the web version."
                                      : "Sign in to keep the same classes here and in the web version.")
-                    .font(.system(size: 12)).foregroundStyle(Theme.inkSoft)
+                    .font(Theme.body(12)).foregroundStyle(Theme.inkSoft)
                 TextField("Email", text: $email)
                     .textContentType(.username)
                     .textFieldStyle(.roundedBorder)
@@ -3977,7 +4053,7 @@ extension SettingsView {
                         .onSubmit { createAccount() }
                 }
                 if let accountMessage {
-                    Text(accountMessage).font(.system(size: 12))
+                    Text(accountMessage).font(Theme.body(12))
                         .foregroundStyle(accountMessage.hasPrefix("✓") ? Theme.inkSoft : Color(red: 0.8, green: 0.27, blue: 0.23))
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -3995,7 +4071,7 @@ extension SettingsView {
                             }
                         }
                         .buttonStyle(HoverButtonStyle())
-                        .font(.system(size: 12))
+                        .font(Theme.body(12))
                     }
                     Spacer()
                     Button(creatingAccount ? "Have an account? Sign in" : "New here? Create an account") {
@@ -4004,7 +4080,7 @@ extension SettingsView {
                         accountMessage = nil
                     }
                     .buttonStyle(HoverButtonStyle())
-                    .font(.system(size: 12))
+                    .font(Theme.body(12))
                 }
                 .disabled(accountBusy)
             }
@@ -4065,31 +4141,37 @@ extension SettingsView {
 }
 
 /// One line of a settings card: a label (with an optional note under it) and its control on the right.
-/// A row of little swatches, each a tiny page in that theme: sidebar, a line of ink and the accent.
+/// A tile per theme: a tiny page in its colors with "Aa" in its heading font, so you can see the look.
 struct ThemePicker: View {
     @AppStorage("theme") private var theme = "paper"
     @Environment(\.colorScheme) private var scheme
 
+    private func sample(_ t: ThemeSpec) -> Font {
+        if let f = t.display, NSFontManager.shared.availableMembers(ofFontFamily: f) != nil {
+            return .custom(f, size: 17).weight(t.look == .studio ? .heavy : .semibold)
+        }
+        return .system(size: 17, weight: .semibold, design: .serif)
+    }
+
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 12) {
             ForEach(Theme.themes, id: \.id) { t in
                 let c = scheme == .dark ? t.dark : t.light
                 let on = t.id == theme
+                let corner: CGFloat = 3 + 6 * min(t.corners, 1.4)
                 Button { theme = t.id } label: {
                     VStack(spacing: 4) {
-                        ZStack(alignment: .topLeading) {
-                            RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color(hex: c[0]))
-                            Rectangle().fill(Color(hex: c[1])).frame(width: 12)
-                            RoundedRectangle(cornerRadius: 1.5).fill(Color(hex: c[4]).opacity(0.8))
-                                .frame(width: 18, height: 3).offset(x: 17, y: 9)
-                            RoundedRectangle(cornerRadius: 3).fill(Color(hex: c[7]))
-                                .frame(width: 12, height: 7).offset(x: 17, y: 17)
+                        ZStack(alignment: .bottomTrailing) {
+                            RoundedRectangle(cornerRadius: corner, style: .continuous).fill(Color(hex: c[0]))
+                            Text("Aa").font(sample(t)).foregroundStyle(Color(hex: c[4]))
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            Circle().fill(Color(hex: c[7])).frame(width: 7, height: 7).padding(5)
                         }
-                        .frame(width: 44, height: 32)
-                        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color(hex: c[3])))
+                        .frame(width: 50, height: 38)
+                        .overlay(RoundedRectangle(cornerRadius: corner, style: .continuous)
+                            .strokeBorder(t.look == .typewriter ? Color(hex: c[4]) : Color(hex: c[3]), lineWidth: t.look == .typewriter ? 1.3 : 1))
                         .padding(3)
-                        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .overlay(RoundedRectangle(cornerRadius: corner + 3, style: .continuous)
                             .strokeBorder(on ? Theme.accent : .clear, lineWidth: 2))
                         Text(t.name).font(.system(size: 11, weight: on ? .semibold : .regular))
                             .foregroundStyle(on ? Theme.ink : Theme.inkSoft)
@@ -4115,9 +4197,9 @@ struct SettingRow<Control: View>: View {
     var body: some View {
         HStack(alignment: .center, spacing: 16) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.system(size: 13)).foregroundStyle(Theme.ink)
+                Text(title).font(Theme.body(13)).foregroundStyle(Theme.ink)
                 if let note {
-                    Text(note).font(.system(size: 11.5)).foregroundStyle(Theme.inkSoft)
+                    Text(note).font(Theme.body(11.5)).foregroundStyle(Theme.inkSoft)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }

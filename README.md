@@ -36,7 +36,7 @@ with the same calendar. Sign in on both and they show the same classes.
 One page you can scroll through; the tabs on the left jump to each section.
 - **Account**: sign in (or create an account) to sync your classes with the website and other Macs.
   The first sign-in keeps the classes from both sides. Signing out keeps your classes on this Mac.
-- **General**: Appearance (light, dark or match your Mac), a Theme (Paper, Sage, Lavender, Harbor or Library), week starts Sunday or Monday, menu bar icon.
+- **General**: Appearance (light, dark or match your Mac), a Theme that changes the whole look, fonts and shapes included (Paper, Notebook, Typewriter, Studio or Library), week starts Sunday or Monday, menu bar icon.
 - **Calendar**: hour height, Exact Times (brackets for exact times), how long new classes last, fade classes that are over.
 - **Moving & resizing**: *Resizing changes the class time*. Turn it off and dragging a class's bottom edge
   only makes its block taller (easier to read) while the time you set stays the same. Also: snap to

@@ -122,22 +122,33 @@ function isDark() {
   const a = S.settings.appearance;
   return a === 'dark' || (a === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
 }
-// Themes: each a page, a sidebar, ink and one accent, in a light and a dark version. Warm, muted colors
-// (nothing saturated), so the class colors stay the brightest thing on screen. Same values as the Mac app.
+// Themes are whole looks: fonts, corners, buttons and a few touches of their own (ruled notebook
+// paper, typewriter labels…), each in a light and a dark version. Colors: page, sidebar, today, lines,
+// ink (three strengths), accent, accent on ink. Same as the Mac app. The fonts come with every Mac;
+// other computers fall back to the nearest thing they have.
+const SYS_SERIF = '"New York", ui-serif, "Iowan Old Style", Georgia, serif';
+const SYS_SANS = '-apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", Roboto, sans-serif';
+const AVENIR = '"Avenir Next", Avenir, "Segoe UI", "Nunito", system-ui, sans-serif';
 const THEMES = {
-  paper:    { name: 'Paper',    light: ['#FBF8F3', '#F3EEE6', '#F9F2E7', '#EAE3D8', '#3A332D', '#887E75', '#B8AEA3', '#BF6449', '#F3B7A0'],
-                                dark:  ['#201D1A', '#1A1816', '#25211D', '#2F2A25', '#EAE2D7', '#9E948A', '#675F57', '#D9876B', '#A9492F'] },
-  sage:     { name: 'Sage',     light: ['#F6F7F1', '#ECEEE4', '#F0F2E8', '#E0E3D6', '#2F352D', '#7A8274', '#ADB4A5', '#6F8A5E', '#C4D6B4'],
-                                dark:  ['#1B1F1A', '#161915', '#212620', '#2B3129', '#E3E8DD', '#97A08F', '#5D6658', '#9DB98A', '#55703F'] },
-  lavender: { name: 'Lavender', light: ['#F9F7FB', '#EFEBF4', '#F4F0F8', '#E4DEEC', '#35303D', '#827A8E', '#B5AEC0', '#8A6BAE', '#D3C2E8'],
-                                dark:  ['#1E1B22', '#19161C', '#241F29', '#2F2935', '#E8E2EF', '#9D94A8', '#635B6D', '#B79AD6', '#6E4E92'] },
-  harbor:   { name: 'Harbor',   light: ['#F5F7F8', '#EAEEF1', '#EFF3F6', '#DEE4E9', '#2C343B', '#76818B', '#A9B3BC', '#4F7FA3', '#B9D2E6'],
-                                dark:  ['#191D21', '#15181B', '#1E2328', '#283038', '#E0E6EC', '#8F9AA5', '#58636E', '#84AFCF', '#3E6B8D'] },
-  library:  { name: 'Library',  light: ['#F7F1E6', '#EDE4D3', '#F2EADB', '#E2D6C1', '#36291F', '#85735F', '#B9A891', '#9C3D33', '#E7B3A9'],
-                                dark:  ['#1F1914', '#1A1511', '#261F18', '#33291F', '#EDE1CF', '#A59580', '#6B5D4C', '#D07A6C', '#8A3028'] },
+  paper:      { name: 'Paper', display: SYS_SERIF, body: SYS_SANS, corners: 1,
+                light: ['#FBF8F3', '#F3EEE6', '#F9F2E7', '#EAE3D8', '#3A332D', '#887E75', '#B8AEA3', '#BF6449', '#F3B7A0'],
+                dark:  ['#201D1A', '#1A1816', '#25211D', '#2F2A25', '#EAE2D7', '#9E948A', '#675F57', '#D9876B', '#A9492F'] },
+  notebook:   { name: 'Notebook', display: 'Noteworthy, "Bradley Hand", "Segoe Print", "Comic Sans MS", cursive', body: AVENIR, corners: .5,
+                light: ['#FDFBF5', '#F6F2E6', '#F8F3E6', '#E4E0D2', '#26314A', '#6E7690', '#A9AEBE', '#3C6DB4', '#BCD1F0'],
+                dark:  ['#1E2622', '#19201C', '#232C27', '#2E3832', '#E9EEE6', '#9DA89F', '#5F6B63', '#8FB8E8', '#2F5C94'] },
+  typewriter: { name: 'Typewriter', display: '"American Typewriter", "Courier Prime", "Courier New", monospace', body: '"American Typewriter", "Courier Prime", "Courier New", monospace', corners: 0,
+                light: ['#F3F0E8', '#E9E5DA', '#EEEADF', '#D8D2C4', '#1F1D1A', '#6D675E', '#A8A196', '#C2392C', '#F2B3AB'],
+                dark:  ['#171615', '#121110', '#1D1B19', '#2C2925', '#ECE6DA', '#9A9387', '#625C53', '#E8685B', '#8E2A20'] },
+  studio:     { name: 'Studio', display: AVENIR, body: AVENIR, corners: 1.7,
+                light: ['#F7F7FA', '#EEEEF4', '#F1F0F8', '#E2E1EA', '#22212C', '#74727F', '#AEACB8', '#6E5BD0', '#CEC6F2'],
+                dark:  ['#16151C', '#121117', '#1C1B24', '#282633', '#E9E8F0', '#9897A6', '#5D5B6A', '#A596F0', '#4E3EAE'] },
+  library:    { name: 'Library', display: 'Baskerville, "Libre Baskerville", "Baskerville Old Face", Georgia, serif', body: '"Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif', corners: .4,
+                light: ['#F7F1E6', '#EDE4D3', '#F2EADB', '#E2D6C1', '#36291F', '#85735F', '#B9A891', '#9C3D33', '#E7B3A9'],
+                dark:  ['#1F1914', '#1A1511', '#261F18', '#33291F', '#EDE1CF', '#A59580', '#6B5D4C', '#D07A6C', '#8A3028'] },
 };
+const curTheme = () => THEMES[S.settings.theme] || THEMES.paper;
 const THEME_VARS = ['--paper', '--sidebar', '--today', '--line', '--ink', '--ink-soft', '--ink-faint', '--accent', '--accent-on-ink'];
-const themeColors = () => (THEMES[S.settings.theme] || THEMES.paper)[isDark() ? 'dark' : 'light'];
+const themeColors = () => curTheme()[isDark() ? 'dark' : 'light'];
 function evVars(i) {
   const c = colorOf(i), dark = isDark();
   const paper = themeColors()[0];
@@ -400,7 +411,12 @@ function applyTheme() {
   const dark = isDark();
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   const c = themeColors();
-  THEME_VARS.forEach((v, i) => document.documentElement.style.setProperty(v, c[i]));
+  const t = curTheme(), root = document.documentElement;
+  THEME_VARS.forEach((v, i) => root.style.setProperty(v, c[i]));
+  root.style.setProperty('--serif', t.display);
+  root.style.setProperty('--sans', t.body);
+  root.style.setProperty('--rs', t.corners);
+  root.dataset.look = S.settings.theme in THEMES ? S.settings.theme : 'paper';
   $('meta[name="theme-color"]').content = c[0];
   document.documentElement.style.setProperty('--hour', S.settings.hourHeight + 'px');
 }
@@ -1255,13 +1271,13 @@ const sw = (id, on) => `<label class="switch"><input type="checkbox" id="${id}" 
 const sel = (id, opts, v) => `<select id="${id}">${opts.map(([val, t]) => `<option value="${esc(val)}" ${String(val) === String(v) ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
 
 
-/// A row of little swatches, each a tiny page in that theme: paper, a line of ink and the accent.
+/// A tile per theme: a tiny page in its colors with "Aa" in its heading font, so you can see the look.
 function themePicker(cur) {
   const dark = isDark();
   return `<div class="theme-pick" role="radiogroup" aria-label="Theme">${Object.entries(THEMES).map(([id, t]) => {
-    const c = t[dark ? 'dark' : 'light'];
+    const c = t[dark ? 'dark' : 'light'], r = 3 + 6 * Math.min(t.corners, 1.4);
     return `<button type="button" role="radio" aria-checked="${id === (cur || 'paper')}" data-theme-pick="${id}" title="${t.name}">
-      <span class="sw" style="background:${c[0]};border-color:${c[3]}"><span class="sb" style="background:${c[1]}"></span><span class="ink" style="background:${c[4]}"></span><span class="ac" style="background:${c[7]}"></span></span>
+      <span class="sw" style="background:${c[0]};border-color:${id === 'typewriter' ? c[4] : c[3]};border-radius:${r}px"><span class="aa" style="color:${c[4]};font-family:${esc(t.display)};font-weight:${id === 'studio' ? 800 : 600}">Aa</span><span class="ac" style="background:${c[7]}"></span></span>
       <span class="nm">${t.name}</span></button>`;
   }).join('')}</div>`;
 }
@@ -1298,7 +1314,7 @@ function renderSettings() {
     <section id="sec-account"><h3>Account</h3><div class="group-box">${account}</div></section>
     <section id="sec-general"><h3>General</h3><div class="group-box">
       ${srow('Appearance', '', sel('s-appearance', [['light', 'Light'], ['dark', 'Dark'], ['system', 'Match my device']], st.appearance))}
-      ${srow('Theme', 'Colors for the page, text and buttons. Class colors stay the same.', themePicker(st.theme))}
+      <div class="srow theme-row"><div class="st"><div class="a">Theme</div><div class="b">Fonts, colors and shapes. Class colors stay the same.</div></div>${themePicker(st.theme)}</div>
       ${srow('Week starts on', '', sel('s-monday', [['false', 'Sunday'], ['true', 'Monday']], st.weekStartsMonday))}
     </div></section>
     <section id="sec-calendar"><h3>Calendar</h3><div class="group-box">
