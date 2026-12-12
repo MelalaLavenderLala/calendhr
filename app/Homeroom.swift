@@ -131,8 +131,22 @@ enum Theme {
     static var ink: Color { c(4) }
     static var inkSoft: Color { c(5) }
     static var inkFaint: Color { c(6) }
-    static var accent: Color { c(7) }
-    static var accentOnInk: Color { c(8) }
+    /// Your own accent from the color wheel ("#RRGGBB"), or nil for the theme's.
+    static var customAccent: UInt32? {
+        let s = UserDefaults.standard.string(forKey: "accentHex") ?? ""
+        guard s.count == 7, s.hasPrefix("#"), let v = UInt32(s.dropFirst(), radix: 16) else { return nil }
+        return v
+    }
+    static var accent: Color {
+        guard let a = customAccent else { return c(7) }
+        let n = NSColor(hex: a)
+        return Color(light: n, dark: n.mixed(0.2, with: .white))
+    }
+    static var accentOnInk: Color {
+        guard let a = customAccent else { return c(8) }
+        let n = NSColor(hex: a)
+        return Color(light: n.mixed(0.6, with: .white), dark: n.mixed(0.35, with: .black))
+    }
     static var look: ThemeSpec.Look { current.look }
 
     private static func has(_ family: String) -> Bool { NSFont(name: family, size: 12) != nil || NSFontManager.shared.availableMembers(ofFontFamily: family) != nil }
@@ -164,17 +178,22 @@ enum Theme {
         ("Lake", 0x6B90B1), ("Plum", 0x9A7BA4), ("Rose", 0xC98894), ("Stone", 0x8D8984),
     ]
     static func index(_ i: Int) -> Int { ((i % palette.count) + palette.count) % palette.count }
-    static func color(_ i: Int) -> Color { Color(hex: palette[index(i)].hex) }
+    /// A class color is a palette slot (0–7) or, from the color wheel, any color: stored in the same number
+    /// as custom + 0xRRGGBB, so the saved file and sync stay the same shape. Same as the website.
+    static let custom = 0x1000000
+    static func isCustom(_ i: Int) -> Bool { i >= custom && i < custom * 2 }
+    static func hex(_ i: Int) -> UInt32 { isCustom(i) ? UInt32(i - custom) : palette[index(i)].hex }
+    static func color(_ i: Int) -> Color { Color(hex: hex(i)) }
 
     /// The block's fill: the class color mixed into the paper, solid (no see-through layering).
     static func fill(_ i: Int, strong: Bool = false) -> Color {
-        let c = NSColor(hex: palette[index(i)].hex)
+        let c = NSColor(hex: hex(i))
         return Color(light: c.mixed(strong ? 0.70 : 0.78, with: NSColor(hex: paperLight)),
                      dark: c.mixed(strong ? 0.58 : 0.68, with: NSColor(hex: paperDark)))
     }
     /// Text on a block: a deeper shade of the class's own color, so blocks read as one piece.
     static func ink(_ i: Int) -> Color {
-        let c = NSColor(hex: palette[index(i)].hex)
+        let c = NSColor(hex: hex(i))
         return Color(light: c.mixed(0.55, with: NSColor(hex: 0x2A231E)),
                      dark: c.mixed(0.55, with: NSColor(hex: 0xF6EFE6)))
     }
@@ -186,12 +205,13 @@ enum Theme {
 struct AppearanceModifier: ViewModifier {
     @AppStorage("appearance") private var appearance = "light"
     @AppStorage("theme") private var theme = "paper"
+    @AppStorage("accentHex") private var accentHex = ""
     func body(content: Content) -> some View {
         // Set on the whole app (not per view), so every open window, popover and the menu bar switch together,
         // including back to the Mac's own setting, which a per-view color scheme doesn't always pick up.
         // A new theme redraws everything, so every color picks it up.
         content
-            .id(theme)
+            .id(theme + accentHex)
             .onAppear { AppearanceModifier.apply(appearance) }
             .onChange(of: appearance) { _, new in AppearanceModifier.apply(new) }
     }
@@ -561,6 +581,7 @@ private struct SaveFile: Codable {
 struct SyncedSettings: Codable, Equatable {
     var appearance: String?
     var theme: String?
+    var accent: String?
     var weekStartsMonday: Bool?
     var hourHeight: Double?
     var exactTimes: Bool?
@@ -576,6 +597,7 @@ struct SyncedSettings: Codable, Equatable {
         return SyncedSettings(
             appearance: d.string(forKey: "appearance") ?? "light",
             theme: d.string(forKey: "theme") ?? "paper",
+            accent: d.string(forKey: "accentHex") ?? "",
             weekStartsMonday: d.bool(forKey: "weekStartsMonday"),
             hourHeight: Double(model.hourHeight),
             exactTimes: model.exactTimes,
@@ -680,6 +702,8 @@ final class AppModel: ObservableObject {
         let d = UserDefaults.standard
         if let v = s.appearance, ["light", "dark", "system"].contains(v) { d.set(v, forKey: "appearance") }
         if let v = s.theme, Theme.themes.contains(where: { $0.id == v }), v != d.string(forKey: "theme") { d.set(v, forKey: "theme") }
+        if let v = s.accent, v.isEmpty || (v.count == 7 && v.hasPrefix("#") && UInt32(v.dropFirst(), radix: 16) != nil),
+           v != (d.string(forKey: "accentHex") ?? "") { d.set(v.uppercased(), forKey: "accentHex") }
         if let v = s.weekStartsMonday, v != Day.weekStartsMonday { d.set(v, forKey: "weekStartsMonday"); realignWeek() }
         if let v = s.hourHeight, let step = hourHeightSteps.first(where: { abs($0 - CGFloat(v)) < 0.5 }), step != hourHeight {
             withAnimation(.snappy) { hourHeight = step }
@@ -2270,7 +2294,7 @@ struct EditorSheet: View {
                     LabeledContent("Color") {
                         HStack(spacing: 6) {
                             ForEach(Theme.palette.indices, id: \.self) { i in
-                                let on = Theme.index(d.colorIndex) == i
+                                let on = !Theme.isCustom(d.colorIndex) && Theme.index(d.colorIndex) == i
                                 Button {
                                     d.colorIndex = i; d.colorTouched = true
                                 } label: {
@@ -2287,6 +2311,7 @@ struct EditorSheet: View {
                                 .accessibilityLabel(Theme.palette[i].name)
                                 .accessibilityAddTraits(on ? .isSelected : [])
                             }
+                            AnyColorButton(index: $d.colorIndex, size: 18) { d.colorTouched = true }
                         }
                     }
                 }
@@ -2730,6 +2755,7 @@ struct ClassRow: View {
     @EnvironmentObject var model: AppModel
     let summary: ClassSummary
     @State private var hover = false
+    @State private var showWheel = false
 
     var body: some View {
         let s = summary
@@ -2767,9 +2793,14 @@ struct ClassRow: View {
                 ForEach(Theme.palette.indices, id: \.self) { i in
                     Button(Theme.palette[i].name) { model.setColor(forClass: s.id, to: i) }
                 }
+                Divider()
+                Button("Any Color…") { showWheel = true }
             }
             Button("Jump to Next Class") { model.jumpTo(classKey: s.id) }
             Button(isHidden ? "Show on Calendar" : "Hide from Calendar") { model.toggleHidden(s.id) }
+        }
+        .popover(isPresented: $showWheel, arrowEdge: .trailing) {
+            ColorWheel(start: Theme.hex(s.colorIndex)) { model.setColor(forClass: s.id, to: Theme.custom + Int($0)) }
         }
     }
 }
@@ -3929,6 +3960,10 @@ struct SettingsView: View {
             }
             .padding(.horizontal, 14).padding(.vertical, 10)
             RowDivider()
+            SettingRow("Accent color", note: "Buttons, today and highlights. Starts as the theme’s own.") {
+                AccentPicker()
+            }
+            RowDivider()
             SettingRow("Week starts on") {
                 Picker("", selection: $weekStartsMonday) {
                     Text("Sunday").tag(false)
@@ -4184,6 +4219,150 @@ struct ThemePicker: View {
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
+    }
+}
+
+// MARK: - Color wheel
+
+/// The rainbow circle that opens the color wheel. Holding a picked color, it shows it inside a rainbow ring.
+struct WheelSwatch: View {
+    var color: Color? = nil
+    var size: CGFloat = 18
+    static let rainbow = AngularGradient(colors: [0, 1, 2, 3, 4, 5, 6].map { Color(hue: Double($0) / 6, saturation: 0.6, brightness: 1) },
+                                         center: .center)
+    var body: some View {
+        ZStack {
+            Circle().fill(WheelSwatch.rainbow)
+            if let color { Circle().fill(color).padding(size * 0.2) }
+        }
+        .frame(width: size, height: size)
+    }
+}
+
+/// The rainbow swatch at the end of a class's colors: opens the wheel and stores the color in the class.
+struct AnyColorButton: View {
+    @Binding var index: Int
+    var size: CGFloat = 18
+    var touched: () -> Void = {}
+    @State private var show = false
+    var body: some View {
+        let on = Theme.isCustom(index)
+        Button { show = true } label: {
+            WheelSwatch(color: on ? Theme.color(index) : nil, size: size)
+                .overlay { if on { Image(systemName: "checkmark").font(.system(size: 8, weight: .bold)).foregroundStyle(.white) } }
+                .padding(3).contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help("Any color…")
+        .accessibilityLabel("Pick any color")
+        .popover(isPresented: $show, arrowEdge: .bottom) {
+            ColorWheel(start: Theme.hex(index)) { index = Theme.custom + Int($0); touched() }
+        }
+    }
+}
+
+/// Settings: your own accent color, or the theme's.
+struct AccentPicker: View {
+    @AppStorage("accentHex") private var accentHex = ""
+    @State private var show = false
+    var body: some View {
+        HStack(spacing: 8) {
+            if Theme.customAccent != nil {
+                Button("Use the theme’s") { accentHex = "" }.buttonStyle(HoverButtonStyle(padH: 7, padV: 4))
+            }
+            Button { show = true } label: {
+                WheelSwatch(color: Theme.accent, size: 26).contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .help("Pick an accent color")
+            .accessibilityLabel("Pick an accent color")
+            .popover(isPresented: $show, arrowEdge: .bottom) {
+                ColorWheel(start: Theme.customAccent ?? Theme.current.light[7], live: false) { accentHex = String(format: "#%06X", $0) }
+            }
+        }
+    }
+}
+
+/// A color wheel: around it for the hue, in and out for how strong, the slider for how light, or type a hex.
+/// `onPick` runs when you let go (and when the wheel closes), so one drag is one change and one undo.
+struct ColorWheel: View {
+    let start: UInt32
+    /// Off for the accent: a new accent redraws every window (which would close the wheel), so it's applied on close.
+    var live = true
+    let onPick: (UInt32) -> Void
+    @State private var h: Double = 0
+    @State private var s: Double = 0
+    @State private var v: Double = 1
+    @State private var hexText = ""
+    @State private var last: UInt32 = 0
+    @State private var ready = false
+    @Environment(\.dismiss) private var dismiss
+
+    private var rgb: UInt32 {
+        let c = NSColor(hue: h / 360, saturation: s, brightness: v, alpha: 1).usingColorSpace(.sRGB) ?? .black
+        func b(_ x: CGFloat) -> UInt32 { UInt32((max(0, min(1, x)) * 255).rounded()) }
+        return b(c.redComponent) << 16 | b(c.greenComponent) << 8 | b(c.blueComponent)
+    }
+    private func load(_ x: UInt32) {
+        let c = (NSColor(hex: x).usingColorSpace(.sRGB) ?? .gray)
+        var hh: CGFloat = 0, ss: CGFloat = 0, vv: CGFloat = 0, a: CGFloat = 0
+        c.getHue(&hh, saturation: &ss, brightness: &vv, alpha: &a)
+        h = hh * 360; s = ss; v = max(0.25, vv)
+    }
+    private func commit() {
+        hexText = String(format: "#%06X", rgb)
+        if live, rgb != last { last = rgb; onPick(rgb) }
+    }
+
+    var body: some View {
+        VStack(spacing: 12) {
+            GeometryReader { geo in
+                let R = geo.size.width / 2
+                let rad = (h - 90) * .pi / 180
+                ZStack {
+                    Circle().fill(AngularGradient(colors: [0, 1, 2, 3, 4, 5, 6].map { Color(hue: Double($0) / 6, saturation: 1, brightness: 1) },
+                                                  center: .center, startAngle: .degrees(-90), endAngle: .degrees(270)))
+                    Circle().fill(RadialGradient(colors: [.white, .white.opacity(0)], center: .center, startRadius: 0, endRadius: R))
+                    Circle().fill(Color.black.opacity(1 - v))
+                    Circle().fill(Color(hex: rgb)).frame(width: 16, height: 16)
+                        .overlay(Circle().strokeBorder(.white, lineWidth: 2.5))
+                        .shadow(color: .black.opacity(0.4), radius: 2, y: 1)
+                        .position(x: R + cos(rad) * s * R, y: R + sin(rad) * s * R)
+                }
+                .contentShape(Circle())
+                .gesture(DragGesture(minimumDistance: 0)
+                    .onChanged { g in
+                        let dx = g.location.x - R, dy = g.location.y - R
+                        h = (atan2(dx, -dy) * 180 / .pi + 360).truncatingRemainder(dividingBy: 360)
+                        s = min(1, hypot(dx, dy) / R)
+                        hexText = String(format: "#%06X", rgb)
+                    }
+                    .onEnded { _ in commit() })
+            }
+            .frame(width: 190, height: 190)
+            Slider(value: $v, in: 0.25...1) { editing in if !editing { commit() } }
+                .tint(Color(hue: h / 360, saturation: s, brightness: 1))
+                .onChange(of: v) { _, _ in hexText = String(format: "#%06X", rgb) }
+                .accessibilityLabel("Lightness")
+            HStack(spacing: 8) {
+                Circle().fill(Color(hex: rgb)).frame(width: 22, height: 22)
+                    .overlay(Circle().strokeBorder(.black.opacity(0.1)))
+                TextField("Hex", text: $hexText)
+                    .textFieldStyle(.roundedBorder).font(.system(size: 12, design: .monospaced))
+                    .onSubmit {
+                        var t = hexText.trimmingCharacters(in: .whitespaces).uppercased()
+                        if t.hasPrefix("#") { t.removeFirst() }
+                        if t.count == 6, let x = UInt32(t, radix: 16) { load(x); commit() }
+                    }
+                Button("Done") { commit(); dismiss() }
+                    .buttonStyle(CozyButtonStyle(kind: .primary, small: true))
+            }
+        }
+        .padding(14)
+        .frame(width: 222)
+        .presentationBackground(Theme.paper)
+        .onAppear { load(start); last = rgb; hexText = String(format: "#%06X", rgb) }
+        .onDisappear { if rgb != last { last = rgb; onPick(rgb) } }
     }
 }
 

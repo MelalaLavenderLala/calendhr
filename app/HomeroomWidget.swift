@@ -155,6 +155,7 @@ private enum WTheme {
     static let palette: [UInt32] = [0xC9805F, 0xCB9D45, 0x7C9E78, 0x939B5A, 0x6B90B1, 0x9A7BA4, 0xC98894, 0x8D8984]
     static func color(_ i: Int?) -> Color {
         guard let i else { return inkSoft }
+        if i >= 0x1000000 && i < 0x2000000 { return Color(hex: UInt32(i - 0x1000000)) }  // a color-wheel color
         return Color(hex: palette[((i % palette.count) + palette.count) % palette.count])
     }
 }

@@ -14,7 +14,7 @@ const HOUR_NAMES = ['Snug', 'Compact', 'Normal', 'Roomy', 'Spacious', 'Tall', 'T
 const DEFAULT_HOUR = 56;
 const MIN_READABLE = 44;       // a short class is drawn at least this tall, so its name stays readable
 const DEFAULTS = {
-  appearance: 'light', theme: 'paper', weekStartsMonday: false, hourHeight: DEFAULT_HOUR, exactTimes: false,
+  appearance: 'light', theme: 'paper', accent: '', weekStartsMonday: false, hourHeight: DEFAULT_HOUR, exactTimes: false,
   resizeChangesTime: true, snapMinutes: 15, newClassMinutes: 60, dimPast: true,
   reminderMinutes: 5, notify: false, sidebar: true,
 };
@@ -117,7 +117,13 @@ function mix(a, b, f) {  // f = how much of b
   return '#' + x.map((v, i) => Math.round(v * (1 - f) + y[i] * f).toString(16).padStart(2, '0')).join('');
 }
 const pIndex = i => ((i % PALETTE.length) + PALETTE.length) % PALETTE.length;
-const colorOf = i => PALETTE[pIndex(i)][1];
+// A class color is a palette slot (0–7) or, from the color wheel, any color: stored in the same number
+// as CUSTOM + 0xRRGGBB, so the saved file and sync stay the same shape.
+const CUSTOM = 0x1000000;
+const isCustom = i => i >= CUSTOM && i < CUSTOM * 2;
+const customIndex = hex => CUSTOM + parseInt(hex.slice(1), 16);
+const colorOf = i => isCustom(i) ? '#' + (i - CUSTOM).toString(16).padStart(6, '0').toUpperCase() : PALETTE[pIndex(i)][1];
+const HEX = /^#[0-9A-F]{6}$/i;
 function isDark() {
   const a = S.settings.appearance;
   return a === 'dark' || (a === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
@@ -206,10 +212,11 @@ function normalizeEvent(e) {
 const saveFile = () => ({ version: 1, events: S.events, homework: S.homework, settings: syncedSettings() });
 
 // Synced everywhere you sign in. Reminders and the sidebar stay per device (notifications and screen size differ).
-const SYNCED = ['appearance', 'theme', 'weekStartsMonday', 'hourHeight', 'exactTimes', 'newClassMinutes', 'dimPast', 'resizeChangesTime', 'snapMinutes'];
+const SYNCED = ['appearance', 'theme', 'accent', 'weekStartsMonday', 'hourHeight', 'exactTimes', 'newClassMinutes', 'dimPast', 'resizeChangesTime', 'snapMinutes'];
 const VALID = {
   appearance: v => ['light', 'dark', 'system'].includes(v),
   theme: v => typeof v === 'string' && v in THEMES,
+  accent: v => v === '' || (typeof v === 'string' && HEX.test(v)),
   weekStartsMonday: v => typeof v === 'boolean',
   hourHeight: v => HOUR_STEPS.includes(v),
   exactTimes: v => typeof v === 'boolean',
@@ -416,6 +423,12 @@ function applyTheme() {
   root.style.setProperty('--serif', t.display);
   root.style.setProperty('--sans', t.body);
   root.style.setProperty('--rs', t.corners);
+  // Your own accent from the color wheel, softened for dark mode like the themes' own.
+  const acc = HEX.test(S.settings.accent || '') ? S.settings.accent : null;
+  if (acc) {
+    root.style.setProperty('--accent', dark ? mix(acc, '#FFFFFF', 0.2) : acc);
+    root.style.setProperty('--accent-on-ink', dark ? mix(acc, '#000000', 0.35) : mix(acc, '#FFFFFF', 0.6));
+  }
   root.dataset.look = S.settings.theme in THEMES ? S.settings.theme : 'paper';
   $('meta[name="theme-color"]').content = c[0];
   document.documentElement.style.setProperty('--hour', S.settings.hourHeight + 'px');
@@ -661,9 +674,15 @@ function renderClassList() {
     el.querySelector('.palette-pop')?.remove();
     const pop = document.createElement('div');
     pop.className = 'palette-pop';
-    pop.innerHTML = PALETTE.map(([n, c], i) => `<button style="--c:${c}" data-i="${i}" title="${n}" aria-label="${n}"></button>`).join('');
+    pop.innerHTML = PALETTE.map(([n, c], i) => `<button style="--c:${c}" data-i="${i}" title="${n}" aria-label="${n}"></button>`).join('')
+      + '<button class="wheel-sw" data-wheel title="Any color…" aria-label="Pick any color"></button>';
     row.appendChild(pop);
     pop.addEventListener('click', e2 => {
+      if (e2.target.dataset?.wheel != null) {
+        const cur = S.events.find(x => eventKey(x) === k);
+        openWheel(b, colorOf(cur ? cur.colorIndex : 0), hex => change(evs => evs.forEach(x => { if (eventKey(x) === k) x.colorIndex = customIndex(hex); })));
+        return;
+      }
       const i = e2.target.dataset?.i; if (i == null) return;
       change(evs => evs.forEach(x => { if (eventKey(x) === k) x.colorIndex = Number(i); }));
     });
@@ -1074,7 +1093,7 @@ function renderEditor(first = false) {
         </div>
         <div class="frow"><label for="ed-topic">Topic</label><input class="field grow" id="ed-topic" data-f="topic" placeholder="Optional" value="${esc(d.topic)}"></div>
         <div class="frow"><span class="lbl">Color</span><div class="swatches">${PALETTE.map(([n, c], i) =>
-          `<button type="button" class="${pIndex(d.colorIndex) === i ? 'on' : ''}" style="--c:${c}" data-color="${i}" title="${n}" aria-label="${n}">${pIndex(d.colorIndex) === i ? icon('check', 'bold') : ''}</button>`).join('')}</div></div>
+          `<button type="button" class="${!isCustom(d.colorIndex) && pIndex(d.colorIndex) === i ? 'on' : ''}" style="--c:${c}" data-color="${i}" title="${n}" aria-label="${n}">${!isCustom(d.colorIndex) && pIndex(d.colorIndex) === i ? icon('check', 'bold') : ''}</button>`).join('')}<button type="button" class="wheel-sw ${isCustom(d.colorIndex) ? 'on' : ''}" id="ed-wheel" style="--c:${isCustom(d.colorIndex) ? colorOf(d.colorIndex) : 'transparent'}" title="Any color…" aria-label="Pick any color">${isCustom(d.colorIndex) ? icon('check', 'bold') : ''}</button></div></div>
       </div>
       <div class="group-box">
         <div class="frow"><label for="ed-day">${d.repeats ? 'Starts' : 'Date'}</label><span class="grow"></span><input type="date" class="boxed" id="ed-day" data-f="day" value="${d.day}"></div>
@@ -1160,6 +1179,7 @@ function wireEditor(el) {
     refreshEditorMeta();
   }));
   el.querySelectorAll('[data-color]').forEach(b => b.onclick = () => { d.colorIndex = +b.dataset.color; d.colorTouched = true; renderEditor(); });
+  $('#ed-wheel').onclick = e => openWheel(e.currentTarget, colorOf(d.colorIndex), hex => { d.colorIndex = customIndex(hex); d.colorTouched = true; renderEditor(); });
   el.querySelectorAll('[data-wd]').forEach(b => b.onclick = () => {
     const wd = +b.dataset.wd;
     d.weekdays = d.weekdays.includes(wd) ? d.weekdays.filter(x => x !== wd) : [...d.weekdays, wd];
@@ -1271,6 +1291,67 @@ const sw = (id, on) => `<label class="switch"><input type="checkbox" id="${id}" 
 const sel = (id, opts, v) => `<select id="${id}">${opts.map(([val, t]) => `<option value="${esc(val)}" ${String(val) === String(v) ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
 
 
+// ---------- Color wheel ----------
+
+function hsvToHex(h, s, v) {
+  const f = n => { const k = (n + h / 60) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); };
+  return '#' + [f(5), f(3), f(1)].map(x => Math.round(x * 255).toString(16).padStart(2, '0')).join('').toUpperCase();
+}
+function hexToHsv(hex) {
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
+  const mx = Math.max(r, g, b), d = mx - Math.min(r, g, b);
+  let h = 0;
+  if (d) h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [(h * 60 + 360) % 360, mx ? d / mx : 0, mx];
+}
+
+/// A small color wheel next to `anchor`: drag around it for the hue, in and out for how strong, and the
+/// slider for how light. `onPick(hex)` runs when you let go, so one drag is one change (and one undo).
+function openWheel(anchor, startHex, onPick) {
+  $('#wheel-pop')?.remove();
+  let [h, sat, v] = hexToHsv(HEX.test(startHex) ? startHex : '#BF6449');
+  const pop = document.createElement('div');
+  pop.id = 'wheel-pop'; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', 'Pick a color');
+  pop.innerHTML = `<div class="wheel"><div class="shade"></div><div class="knob"></div></div>
+    <input type="range" class="light" min="25" max="100" aria-label="Lightness">
+    <div class="wheel-foot"><span class="prev"></span><input class="field hex" maxlength="7" aria-label="Hex color" spellcheck="false"><button type="button" class="cozy small primary" data-done>Done</button></div>`;
+  document.body.appendChild(pop);
+  const wheel = pop.querySelector('.wheel'), knob = pop.querySelector('.knob'), shade = pop.querySelector('.shade');
+  const light = pop.querySelector('.light'), hexIn = pop.querySelector('.hex'), prev = pop.querySelector('.prev');
+  const cur = () => hsvToHex(h, sat, v);
+  const draw = () => {
+    const rad = (h - 90) * Math.PI / 180, R = wheel.clientWidth / 2;
+    knob.style.left = R + Math.cos(rad) * sat * R + 'px'; knob.style.top = R + Math.sin(rad) * sat * R + 'px';
+    knob.style.background = cur(); shade.style.opacity = 1 - v; prev.style.background = cur();
+    light.value = Math.round(v * 100);
+    light.style.setProperty('--hue', hsvToHex(h, sat, 1));
+    if (document.activeElement !== hexIn) hexIn.value = cur();
+  };
+  const r = anchor.getBoundingClientRect();
+  pop.style.left = Math.max(8, Math.min(innerWidth - 228, r.left + r.width / 2 - 110)) + 'px';
+  pop.style.top = (r.bottom + 300 < innerHeight ? r.bottom + 8 : Math.max(8, r.top - 300)) + 'px';
+  draw();
+  let last = cur();
+  const commit = () => { if (cur() !== last) { last = cur(); onPick(last); } };
+  const at = ev => {
+    const b = wheel.getBoundingClientRect(), R = b.width / 2;
+    const dx = ev.clientX - b.left - R, dy = ev.clientY - b.top - R;
+    h = (Math.atan2(dx, -dy) * 180 / Math.PI + 360) % 360; sat = Math.min(1, Math.hypot(dx, dy) / R);
+    draw();
+  };
+  wheel.onpointerdown = ev => { wheel.setPointerCapture(ev.pointerId); at(ev); wheel.onpointermove = at; };
+  wheel.onpointerup = () => { wheel.onpointermove = null; commit(); };
+  light.oninput = () => { v = light.value / 100; draw(); };
+  light.onchange = commit;
+  hexIn.oninput = () => { let x = hexIn.value.trim(); if (!x.startsWith('#')) x = '#' + x; if (HEX.test(x)) { [h, sat, v] = hexToHsv(x); draw(); } };
+  hexIn.onchange = commit;
+  const close = () => { pop.remove(); document.removeEventListener('pointerdown', outside, true); document.removeEventListener('keydown', esc, true); };
+  const outside = ev => { if (!pop.contains(ev.target)) { commit(); close(); } };
+  const esc = ev => { if (ev.key === 'Escape') { ev.stopPropagation(); close(); } };
+  pop.querySelector('[data-done]').onclick = () => { commit(); close(); };
+  setTimeout(() => { document.addEventListener('pointerdown', outside, true); document.addEventListener('keydown', esc, true); });
+}
+
 /// A tile per theme: a tiny page in its colors with "Aa" in its heading font, so you can see the look.
 function themePicker(cur) {
   const dark = isDark();
@@ -1315,6 +1396,7 @@ function renderSettings() {
     <section id="sec-general"><h3>General</h3><div class="group-box">
       ${srow('Appearance', '', sel('s-appearance', [['light', 'Light'], ['dark', 'Dark'], ['system', 'Match my device']], st.appearance))}
       <div class="srow theme-row"><div class="st"><div class="a">Theme</div><div class="b">Fonts, colors and shapes. Class colors stay the same.</div></div>${themePicker(st.theme)}</div>
+      ${srow('Accent color', 'Buttons, today and highlights. Starts as the theme’s own.', `<span style="display:flex;gap:8px;align-items:center">${st.accent ? '<button class="hover-btn" id="s-accent-reset">Use the theme’s</button>' : ''}<button class="wheel-sw big ${st.accent ? 'on' : ''}" id="s-accent" style="--c:${st.accent || 'var(--accent)'}" title="Pick an accent color" aria-label="Pick an accent color"></button></span>`)}
       ${srow('Week starts on', '', sel('s-monday', [['false', 'Sunday'], ['true', 'Monday']], st.weekStartsMonday))}
     </div></section>
     <section id="sec-calendar"><h3>Calendar</h3><div class="group-box">
@@ -1341,6 +1423,9 @@ function renderSettings() {
 
   const on = (id, f) => { const x = $('#' + id); if (x) x.onchange = () => f(x); };
   on('s-appearance', x => { setSetting('appearance', x.value); render(); renderSettings(); });
+  const acb = $('#s-accent'); if (acb) acb.onclick = () => openWheel(acb, st.accent || getComputedStyle(document.documentElement).getPropertyValue('--accent').trim(),
+    hex => { setSetting('accent', hex.toUpperCase()); render(); renderSettings(); });
+  const acr = $('#s-accent-reset'); if (acr) acr.onclick = () => { setSetting('accent', ''); render(); renderSettings(); };
   document.querySelectorAll('[data-theme-pick]').forEach(b => b.onclick = () => { setSetting('theme', b.dataset.themePick); render(); renderSettings(); });
   on('s-monday', x => { setSetting('weekStartsMonday', x.value === 'true'); S.weekStart = startOfWeek(S.focusKey); mmMonth = null; render(); });
   on('s-hour', x => { setSetting('hourHeight', Number(x.value)); render(); });
