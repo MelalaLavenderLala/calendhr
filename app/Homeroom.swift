@@ -15,7 +15,7 @@ struct HomeroomApp: App {
     @AppStorage("showMenuBar") private var showMenuBar = true
 
     var body: some Scene {
-        Window("Homeroom", id: "main") {
+        Window("Calendhr", id: "main") {
             MainView()
                 .environmentObject(model)
                 .frame(minWidth: 900, minHeight: 580)
@@ -51,7 +51,7 @@ struct HomeroomApp: App {
                 .background(HideWindowTitle())
         }
 
-        MenuBarExtra("Homeroom", systemImage: "graduationcap", isInserted: $showMenuBar) {
+        MenuBarExtra("Calendhr", systemImage: "graduationcap", isInserted: $showMenuBar) {
             MenuBarView().environmentObject(model).appearance()
         }
         .menuBarExtraStyle(.window)
@@ -120,9 +120,27 @@ enum Theme {
         let id = UserDefaults.standard.string(forKey: "theme") ?? "paper"
         return themes.first { $0.id == id } ?? themes[0]
     }
-    private static func c(_ i: Int) -> Color { let t = current; return Color(light: t.light[i], dark: t.dark[i]) }
-    private static var paperLight: UInt32 { current.light[0] }
-    private static var paperDark: UInt32 { current.dark[0] }
+    /// The theme color from the wheel tints the whole theme: page, sidebar, lines, text and buttons, each a
+    /// soft mix of your color into the right light or dark base. The theme's fonts and shapes stay. Same as the website.
+    static func tinted(_ c: UInt32, dark: Bool) -> [UInt32] {
+        func m(_ b: UInt32, _ f: CGFloat) -> UInt32 {
+            let x = NSColor(hex: c).mixed(f, with: NSColor(hex: b)).usingColorSpace(.sRGB) ?? .gray
+            func q(_ v: CGFloat) -> UInt32 { UInt32((max(0, min(1, v)) * 255).rounded()) }
+            return q(x.redComponent) << 16 | q(x.greenComponent) << 8 | q(x.blueComponent)
+        }
+        return dark
+            ? [m(0x161616, 0.9), m(0x111111, 0.9), m(0x1C1C1C, 0.86), m(0x262626, 0.84),
+               m(0xF0F0F0, 0.88), m(0x999999, 0.84), m(0x5A5A5A, 0.84), m(0xFFFFFF, 0.2), m(0x000000, 0.35)]
+            : [m(0xFFFFFF, 0.94), m(0xFFFFFF, 0.87), m(0xFFFFFF, 0.9), m(0xDDDDDD, 0.8),
+               m(0x1A1A1A, 0.82), m(0x777777, 0.8), m(0xB0B0B0, 0.8), c, m(0xFFFFFF, 0.6)]
+    }
+    static func colors(dark: Bool) -> [UInt32] {
+        if let a = customAccent { return tinted(a, dark: dark) }
+        return dark ? current.dark : current.light
+    }
+    private static func c(_ i: Int) -> Color { Color(light: colors(dark: false)[i], dark: colors(dark: true)[i]) }
+    private static var paperLight: UInt32 { colors(dark: false)[0] }
+    private static var paperDark: UInt32 { colors(dark: true)[0] }
 
     static var paper: Color { c(0) }
     static var sidebar: Color { c(1) }
@@ -137,16 +155,8 @@ enum Theme {
         guard s.count == 7, s.hasPrefix("#"), let v = UInt32(s.dropFirst(), radix: 16) else { return nil }
         return v
     }
-    static var accent: Color {
-        guard let a = customAccent else { return c(7) }
-        let n = NSColor(hex: a)
-        return Color(light: n, dark: n.mixed(0.2, with: .white))
-    }
-    static var accentOnInk: Color {
-        guard let a = customAccent else { return c(8) }
-        let n = NSColor(hex: a)
-        return Color(light: n.mixed(0.6, with: .white), dark: n.mixed(0.35, with: .black))
-    }
+    static var accent: Color { c(7) }
+    static var accentOnInk: Color { c(8) }
     static var look: ThemeSpec.Look { current.look }
 
     private static func has(_ family: String) -> Bool { NSFont(name: family, size: 12) != nil || NSFontManager.shared.availableMembers(ofFontFamily: family) != nil }
@@ -1153,7 +1163,7 @@ final class AppModel: ObservableObject {
 
     func exportBackup() {
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = "Homeroom Backup \(Day.key(Date())).json"
+        panel.nameFieldStringValue = "Calendhr Backup \(Day.key(Date())).json"
         panel.allowedContentTypes = [.json]
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
@@ -1172,7 +1182,7 @@ final class AppModel: ObservableObject {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         guard let data = try? Data(contentsOf: url),
               let file = try? JSONDecoder().decode(SaveFile.self, from: data) else {
-            showToast("That file isn't a Homeroom backup.", undoable: false)
+            showToast("That file isn't a Calendhr backup.", undoable: false)
             return
         }
         withAnimation(.snappy) { change("Import Backup") { $0 = file.events } }
@@ -3449,7 +3459,7 @@ struct MenuBarView: View {
                 }
                 Rectangle().fill(Theme.line).frame(height: 1)
                 HStack {
-                    Button("Open Homeroom") {
+                    Button("Open Calendhr") {
                         openWindow(id: "main")
                         NSApp.activate(ignoringOtherApps: true)
                     }
@@ -3960,7 +3970,7 @@ struct SettingsView: View {
             }
             .padding(.horizontal, 14).padding(.vertical, 10)
             RowDivider()
-            SettingRow("Accent color", note: "Buttons, today and highlights. Starts as the theme’s own.") {
+            SettingRow("Theme color", note: "Tints the whole theme: page, sidebar, text and buttons.") {
                 AccentPicker()
             }
             RowDivider()
@@ -4274,8 +4284,8 @@ struct AccentPicker: View {
                 WheelSwatch(color: Theme.accent, size: 26).contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .help("Pick an accent color")
-            .accessibilityLabel("Pick an accent color")
+            .help("Pick a theme color")
+            .accessibilityLabel("Pick a theme color")
             .popover(isPresented: $show, arrowEdge: .bottom) {
                 ColorWheel(start: Theme.customAccent ?? Theme.current.light[7], live: false) { accentHex = String(format: "#%06X", $0) }
             }

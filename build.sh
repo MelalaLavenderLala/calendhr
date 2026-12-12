@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds "Homeroom.app" in this folder and installs a copy in /Applications.
+# Builds "Calendhr.app" in this folder and installs a copy in /Applications.
 # Needs Apple's command line tools (free): xcode-select --install
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -9,7 +9,7 @@ if ! command -v swiftc >/dev/null 2>&1; then
   exit 1
 fi
 
-APP="Homeroom.app"
+APP="Calendhr.app"
 MIN_MACOS="14.0"
 TARGET="$(uname -m)-apple-macos$MIN_MACOS"
 rm -rf "$APP"
@@ -17,7 +17,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
 echo "Compiling…"
 if ! swiftc -O -parse-as-library -swift-version 5 -target "$TARGET" \
-  -o "$APP/Contents/MacOS/Homeroom" app/Homeroom.swift > build.log 2>&1; then
+  -o "$APP/Contents/MacOS/Calendhr" app/Homeroom.swift > build.log 2>&1; then
   grep -E "error:" build.log | head -20
   echo
   echo "Build failed. Full details are in build.log"
@@ -42,7 +42,7 @@ cat > "$WIDGET/Contents/Info.plist" <<'PLIST'
 <plist version="1.0">
 <dict>
   <key>CFBundleName</key><string>HomeroomWidget</string>
-  <key>CFBundleDisplayName</key><string>Homeroom</string>
+  <key>CFBundleDisplayName</key><string>Calendhr</string>
   <key>CFBundleIdentifier</key><string>local.homeroom.calendar.widget</string>
   <key>CFBundleExecutable</key><string>HomeroomWidget</string>
   <key>CFBundlePackageType</key><string>XPC!</string>
@@ -95,10 +95,10 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>Homeroom</string>
-  <key>CFBundleDisplayName</key><string>Homeroom</string>
+  <key>CFBundleName</key><string>Calendhr</string>
+  <key>CFBundleDisplayName</key><string>Calendhr</string>
   <key>CFBundleIdentifier</key><string>local.homeroom.calendar</string>
-  <key>CFBundleExecutable</key><string>Homeroom</string>
+  <key>CFBundleExecutable</key><string>Calendhr</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>1.0</string>
@@ -120,18 +120,21 @@ echo "Built: $PWD/$APP"
 
 # Install into Applications. The new copy is put in place whole, and the old one is only removed once that has worked.
 if [ "${HOMEROOM_NO_INSTALL:-}" != "1" ]; then
-  DEST="/Applications/$APP"; NEW="/Applications/.Homeroom.new.app"; OLD="/Applications/.Homeroom.old.app"
+  DEST="/Applications/$APP"; NEW="/Applications/.Calendhr.new.app"; OLD="/Applications/.Calendhr.old.app"
   rm -rf "$NEW" "$OLD"
   if ! { cp -Rc "$APP" "$NEW" 2>/dev/null || cp -R "$APP" "$NEW"; } || ! codesign --verify --deep --strict "$NEW"; then
     rm -rf "$NEW"
     echo "Install failed: couldn't copy into /Applications. The installed app was left as it was."
     exit 1
   fi
-  if pgrep -x Homeroom >/dev/null; then
-    osascript -e 'tell application "Homeroom" to quit' >/dev/null 2>&1 || true
-    for i in 1 2 3 4 5; do pgrep -x Homeroom >/dev/null || break; sleep 1; done
-    pkill -x Homeroom 2>/dev/null || true
-  fi
+  # Quit the running app, under its new name or the old one (it was called Homeroom before).
+  for P in Calendhr Homeroom; do
+    if pgrep -x $P >/dev/null; then
+      osascript -e "tell application id \"local.homeroom.calendar\" to quit" >/dev/null 2>&1 || true
+      for i in 1 2 3 4 5; do pgrep -x $P >/dev/null || break; sleep 1; done
+      pkill -x $P 2>/dev/null || true
+    fi
+  done
   if [ -d "$DEST" ] && ! mv "$DEST" "$OLD"; then
     rm -rf "$NEW"
     echo "Install failed: couldn't replace the installed app. It was left as it was."
@@ -143,5 +146,9 @@ if [ "${HOMEROOM_NO_INSTALL:-}" != "1" ]; then
     exit 1
   fi
   rm -rf "$OLD"
+  # The app used to be called Homeroom: move that old copy to the Trash so there's only one (same app, same data).
+  if [ -d "/Applications/Homeroom.app" ]; then
+    mv "/Applications/Homeroom.app" "$HOME/.Trash/Homeroom $(date +%H.%M.%S).app" 2>/dev/null || true
+  fi
   echo "Installed: $DEST"
 fi

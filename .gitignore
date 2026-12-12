@@ -2,3 +2,6 @@ Homeroom.app/
 build.log
 .DS_Store
 .claude/settings.local.json
+Calendhr.app/
+Calendhr.dmg
+build-run.log

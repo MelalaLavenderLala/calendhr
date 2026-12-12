@@ -1,4 +1,4 @@
-# Homeroom
+# Calendhr
 
 A cozy week calendar for after-school online classes: a native Mac app (macOS 14 or later) and a website
 with the same calendar. Sign in on both and they show the same classes.
@@ -18,7 +18,7 @@ with the same calendar. Sign in on both and they show the same classes.
   from its exact start to its exact end, on a quarter-hour grid. Classes that overlap get a ⚠ mark and a
   brick bar in the day's margin, and the top says how many overlaps the week has.
 - **Weekly classes**: turn on *Repeat every week* and pick the days. When you move, resize or delete one,
-  Homeroom asks whether you mean just that day or every week.
+  Calendhr asks whether you mean just that day or every week.
 - **Details**: click a class for its time, links (Join, Copy) and notes. E edits it, Delete removes it.
 - **Undo**: ⌘Z, or the Undo button in the message at the bottom.
 - **Up next** (sidebar and menu bar): your next class, with a big Join button. It says "Live now" during class.
@@ -30,7 +30,7 @@ with the same calendar. Sign in on both and they show the same classes.
 - **Homework**: add it with + under Homework in the sidebar, or type it into a class's details (it's then due at the next class). Click the circle to check it off. Homework syncs along with your classes.
 - **Starting soon**: from ten minutes before a class until ten minutes in, a band over the calendar shows the class with its Join button.
 - **Import a calendar**: File → Import Calendar… on the Mac (a .ics file or a calendar link, such as Google Calendar's “Secret address in iCal format”), or Settings → Your classes → Import Calendar… on the website (a .ics file). You pick which classes to add; all-day events and past events are left out.
-- **Widget** (Mac): right-click the desktop → Edit Widgets, search for Homeroom. It shows your next class with Join, what's later, and homework that's due.
+- **Widget** (Mac): right-click the desktop → Edit Widgets, search for Calendhr. It shows your next class with Join, what's later, and homework that's due.
 
 ## Settings (⌘, or the Settings button at the bottom of the sidebar)
 One page you can scroll through; the tabs on the left jump to each section.
@@ -45,7 +45,7 @@ One page you can scroll through; the tabs on the left jump to each section.
 - **Reminders**: before each class (default 5 minutes). Clicking a reminder opens the class's first link.
 - **Your classes**: where they're saved, export and import a backup.
 
-Your classes are saved in `~/Library/Application Support/Homeroom/classes.json`.
+Your classes are saved in `~/Library/Application Support/Homeroom/classes.json` (the folder keeps the app's old name, Homeroom, so nothing moves).
 
 ## Website
 The `docs` folder is the website (plain HTML, CSS and JavaScript, no build step), served by GitHub Pages.
@@ -68,7 +68,7 @@ publish the rules in `firestore.rules`, and add a web app. Put its `apiKey`, `au
 These keys are public by design; the rules are what keep each account's classes private.
 
 ## Build
-- `Build Homeroom.command` builds, installs in Applications and reopens the app. Needs Apple's command
+- `Build Calendhr.command` builds, installs in Applications and reopens the app. Needs Apple's command
   line tools (`xcode-select --install`).
-- `Make Installer.command` packs the app into `Homeroom.dmg` to share.
+- `Make Installer.command` packs the app into `Calendhr.dmg` to share.
 - `HOMEROOM_NO_INSTALL=1 bash build.sh` builds without installing.

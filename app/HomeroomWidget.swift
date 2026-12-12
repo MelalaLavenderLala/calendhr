@@ -1,4 +1,4 @@
-// Homeroom's desktop and Notification Center widget: your next class, with Join, and what homework is due.
+// Calendhr's desktop and Notification Center widget: your next class, with Join, and what homework is due.
 // Built by build.sh into Homeroom.app/Contents/PlugIns. It only reads the classes file the app saves.
 
 import SwiftUI
@@ -245,7 +245,7 @@ struct HomeroomWidgetView: View {
     }
 
     private var empty: some View {
-        Text(entry.hasAnyClasses ? "No classes in the next two weeks." : "Add a class in Homeroom and it shows up here.")
+        Text(entry.hasAnyClasses ? "No classes in the next two weeks." : "Add a class in Calendhr and it shows up here.")
             .font(.system(size: 12.5)).foregroundStyle(WTheme.inkSoft)
             .fixedSize(horizontal: false, vertical: true)
     }

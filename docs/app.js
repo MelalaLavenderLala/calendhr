@@ -1,4 +1,4 @@
-// Homeroom on the web: the same week calendar as the Mac app, in one page.
+// Calendhr on the web: the same week calendar as the Mac app, in one page.
 // Classes are kept in this browser (localStorage). When you sign in, sync.js keeps them in step with
 // your account, so the Mac app and this page show the same classes. The saved format is the Mac app's own.
 'use strict';
@@ -154,7 +154,19 @@ const THEMES = {
 };
 const curTheme = () => THEMES[S.settings.theme] || THEMES.paper;
 const THEME_VARS = ['--paper', '--sidebar', '--today', '--line', '--ink', '--ink-soft', '--ink-faint', '--accent', '--accent-on-ink'];
-const themeColors = () => curTheme()[isDark() ? 'dark' : 'light'];
+// The theme color from the wheel tints the whole theme: page, sidebar, lines, text and buttons, each a
+// soft mix of your color into the right light or dark base. The theme's fonts and shapes stay. Same as the Mac app.
+function tintedColors(c, dark) {
+  return dark
+    ? [mix(c, '#161616', 0.9), mix(c, '#111111', 0.9), mix(c, '#1C1C1C', 0.86), mix(c, '#262626', 0.84),
+       mix(c, '#F0F0F0', 0.88), mix(c, '#999999', 0.84), mix(c, '#5A5A5A', 0.84), mix(c, '#FFFFFF', 0.2), mix(c, '#000000', 0.35)]
+    : [mix(c, '#FFFFFF', 0.94), mix(c, '#FFFFFF', 0.87), mix(c, '#FFFFFF', 0.9), mix(c, '#DDDDDD', 0.8),
+       mix(c, '#1A1A1A', 0.82), mix(c, '#777777', 0.8), mix(c, '#B0B0B0', 0.8), c, mix(c, '#FFFFFF', 0.6)];
+}
+const themeColors = () => {
+  const acc = HEX.test(S.settings.accent || '') ? S.settings.accent : null;
+  return acc ? tintedColors(acc, isDark()) : curTheme()[isDark() ? 'dark' : 'light'];
+};
 function evVars(i) {
   const c = colorOf(i), dark = isDark();
   const paper = themeColors()[0];
@@ -423,12 +435,6 @@ function applyTheme() {
   root.style.setProperty('--serif', t.display);
   root.style.setProperty('--sans', t.body);
   root.style.setProperty('--rs', t.corners);
-  // Your own accent from the color wheel, softened for dark mode like the themes' own.
-  const acc = HEX.test(S.settings.accent || '') ? S.settings.accent : null;
-  if (acc) {
-    root.style.setProperty('--accent', dark ? mix(acc, '#FFFFFF', 0.2) : acc);
-    root.style.setProperty('--accent-on-ink', dark ? mix(acc, '#000000', 0.35) : mix(acc, '#FFFFFF', 0.6));
-  }
   root.dataset.look = S.settings.theme in THEMES ? S.settings.theme : 'paper';
   $('meta[name="theme-color"]').content = c[0];
   document.documentElement.style.setProperty('--hour', S.settings.hourHeight + 'px');
@@ -1396,7 +1402,7 @@ function renderSettings() {
     <section id="sec-general"><h3>General</h3><div class="group-box">
       ${srow('Appearance', '', sel('s-appearance', [['light', 'Light'], ['dark', 'Dark'], ['system', 'Match my device']], st.appearance))}
       <div class="srow theme-row"><div class="st"><div class="a">Theme</div><div class="b">Fonts, colors and shapes. Class colors stay the same.</div></div>${themePicker(st.theme)}</div>
-      ${srow('Accent color', 'Buttons, today and highlights. Starts as the theme’s own.', `<span style="display:flex;gap:8px;align-items:center">${st.accent ? '<button class="hover-btn" id="s-accent-reset">Use the theme’s</button>' : ''}<button class="wheel-sw big ${st.accent ? 'on' : ''}" id="s-accent" style="--c:${st.accent || 'var(--accent)'}" title="Pick an accent color" aria-label="Pick an accent color"></button></span>`)}
+      ${srow('Theme color', 'Tints the whole theme: page, sidebar, text and buttons.', `<span style="display:flex;gap:8px;align-items:center">${st.accent ? '<button class="hover-btn" id="s-accent-reset">Use the theme’s</button>' : ''}<button class="wheel-sw big ${st.accent ? 'on' : ''}" id="s-accent" style="--c:${st.accent || 'var(--accent)'}" title="Pick a theme color" aria-label="Pick a theme color"></button></span>`)}
       ${srow('Week starts on', '', sel('s-monday', [['false', 'Sunday'], ['true', 'Monday']], st.weekStartsMonday))}
     </div></section>
     <section id="sec-calendar"><h3>Calendar</h3><div class="group-box">
@@ -1479,7 +1485,7 @@ function exportBackup() {
   const blob = new Blob([JSON.stringify(saveFile(), null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `Homeroom Backup ${todayKey()}.json`;
+  a.download = `Calendhr Backup ${todayKey()}.json`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   toast(`Exported ${S.events.length} classes`, false);
@@ -1497,7 +1503,7 @@ function importBackup() {
         if (Array.isArray(f.homework)) S.homework = f.homework.map(normalizeHomework).filter(Boolean);
       });
       toast(`Imported ${evs.length} classes`);
-    } catch { toast("That file isn't a Homeroom backup.", false); }
+    } catch { toast("That file isn't a Calendhr backup.", false); }
   };
   inp.click();
 }
