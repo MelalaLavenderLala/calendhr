@@ -36,7 +36,7 @@ with the same calendar. Sign in on both and they show the same classes.
 One page you can scroll through; the tabs on the left jump to each section.
 - **Account**: sign in (or create an account) to sync your classes with the website and other Macs.
   The first sign-in keeps the classes from both sides. Signing out keeps your classes on this Mac.
-- **General**: Appearance (Paper, Evening or match your Mac), week starts Sunday or Monday, menu bar icon.
+- **General**: Appearance (light, dark or match your Mac), a Theme (Paper, Sage, Lavender, Harbor or Library), week starts Sunday or Monday, menu bar icon.
 - **Calendar**: hour height, Exact Times (brackets for exact times), how long new classes last, fade classes that are over.
 - **Moving & resizing**: *Resizing changes the class time*. Turn it off and dragging a class's bottom edge
   only makes its block taller (easier to read) while the time you set stays the same. Also: snap to
@@ -58,7 +58,7 @@ To try it locally: `cd docs && python3 -m http.server 8765`, then open http://lo
 Accounts and syncing use Firebase (free tier): email-and-password sign-in, and one Firestore document
 per account (`users/{id}`) holding the same JSON as `classes.json`. Changes show up on the website right
 away and in the Mac app within 30 seconds (or as soon as you switch to it).
-Settings sync too: appearance, week start, hour height, Exact Times, new class length, fading past
+Settings sync too: appearance, theme, week start, hour height, Exact Times, new class length, fading past
 classes, resizing, snap and hidden classes. Reminders, the menu bar icon and the sidebar stay per device.
 
 To set it up: create a Firebase project, turn on *Authentication → Email/Password* and *Firestore*,

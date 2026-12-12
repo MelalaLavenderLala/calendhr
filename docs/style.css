@@ -335,6 +335,7 @@ input, textarea, select { font: inherit; color: var(--ink); }
   box-shadow: 0 10px 40px rgba(0,0,0,.18); max-height: 100%; display: flex; flex-direction: column;
   animation: pop-in .22s ease;
 }
+.card.still { animation: none; }
 @keyframes pop-in { from { opacity: 0; transform: scale(.97); } to { opacity: 1; transform: none; } }
 .card.shake { animation: shake .3s ease; }
 @keyframes shake { 25% { transform: translateX(-6px); } 50% { transform: translateX(5px); } 75% { transform: translateX(-3px); } }
@@ -545,3 +546,20 @@ textarea.boxed { width: 100%; min-height: 72px; resize: vertical; }
 .imp-row .s { font-size: 11.5px; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .imp-row .li { color: var(--ink-soft); display: flex; }
 .imp-row .li .ico { width: 13px; height: 13px; }
+
+/* ---------- Theme picker ---------- */
+
+.theme-pick { display: flex; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+.theme-pick button { all: unset; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.theme-pick .sw {
+  width: 44px; height: 32px; border-radius: 7px; border: 1px solid; position: relative; overflow: hidden;
+  box-shadow: 0 1px 2px rgba(0,0,0,.06); transition: transform .12s ease;
+}
+.theme-pick .sb { position: absolute; left: 0; top: 0; bottom: 0; width: 12px; }
+.theme-pick .ink { position: absolute; left: 17px; top: 9px; width: 18px; height: 3px; border-radius: 2px; opacity: .8; }
+.theme-pick .ac { position: absolute; left: 17px; top: 17px; width: 12px; height: 7px; border-radius: 3px; }
+.theme-pick .nm { font-size: 11px; color: var(--ink-soft); }
+.theme-pick button:hover .sw { transform: translateY(-1px); }
+.theme-pick button[aria-checked="true"] .sw { outline: 2px solid var(--accent); outline-offset: 2px; }
+.theme-pick button[aria-checked="true"] .nm { color: var(--ink); font-weight: 600; }
+.theme-pick button:focus-visible .sw { outline: 2px solid var(--accent); outline-offset: 2px; }

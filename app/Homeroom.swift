@@ -81,19 +81,51 @@ extension Color {
     }
 }
 
-enum Theme {
-    private static let paperLight: UInt32 = 0xFBF8F3
-    private static let paperDark: UInt32 = 0x201D1A
+/// A theme: page, sidebar, today, lines, ink (three strengths), accent, and accent on dark ink,
+/// in a light and a dark version. Same values as the website.
+struct ThemeSpec {
+    let id: String
+    let name: String
+    let light: [UInt32]
+    let dark: [UInt32]
+}
 
-    static let paper = Color(light: paperLight, dark: paperDark)
-    static let sidebar = Color(light: 0xF3EEE6, dark: 0x1A1816)
-    static let todayTint = Color(light: 0xF9F2E7, dark: 0x25211D)
-    static let line = Color(light: 0xEAE3D8, dark: 0x2F2A25)
-    static let ink = Color(light: 0x3A332D, dark: 0xEAE2D7)
-    static let inkSoft = Color(light: 0x887E75, dark: 0x9E948A)
-    static let inkFaint = Color(light: 0xB8AEA3, dark: 0x675F57)
-    static let accent = Color(light: 0xBF6449, dark: 0xD9876B)
-    static let accentOnInk = Color(light: 0xF3B7A0, dark: 0xA9492F)
+enum Theme {
+    // Warm, muted colors (nothing saturated), so the class colors stay the brightest thing on screen.
+    static let themes: [ThemeSpec] = [
+        ThemeSpec(id: "paper", name: "Paper",
+                  light: [0xFBF8F3, 0xF3EEE6, 0xF9F2E7, 0xEAE3D8, 0x3A332D, 0x887E75, 0xB8AEA3, 0xBF6449, 0xF3B7A0],
+                  dark: [0x201D1A, 0x1A1816, 0x25211D, 0x2F2A25, 0xEAE2D7, 0x9E948A, 0x675F57, 0xD9876B, 0xA9492F]),
+        ThemeSpec(id: "sage", name: "Sage",
+                  light: [0xF6F7F1, 0xECEEE4, 0xF0F2E8, 0xE0E3D6, 0x2F352D, 0x7A8274, 0xADB4A5, 0x6F8A5E, 0xC4D6B4],
+                  dark: [0x1B1F1A, 0x161915, 0x212620, 0x2B3129, 0xE3E8DD, 0x97A08F, 0x5D6658, 0x9DB98A, 0x55703F]),
+        ThemeSpec(id: "lavender", name: "Lavender",
+                  light: [0xF9F7FB, 0xEFEBF4, 0xF4F0F8, 0xE4DEEC, 0x35303D, 0x827A8E, 0xB5AEC0, 0x8A6BAE, 0xD3C2E8],
+                  dark: [0x1E1B22, 0x19161C, 0x241F29, 0x2F2935, 0xE8E2EF, 0x9D94A8, 0x635B6D, 0xB79AD6, 0x6E4E92]),
+        ThemeSpec(id: "harbor", name: "Harbor",
+                  light: [0xF5F7F8, 0xEAEEF1, 0xEFF3F6, 0xDEE4E9, 0x2C343B, 0x76818B, 0xA9B3BC, 0x4F7FA3, 0xB9D2E6],
+                  dark: [0x191D21, 0x15181B, 0x1E2328, 0x283038, 0xE0E6EC, 0x8F9AA5, 0x58636E, 0x84AFCF, 0x3E6B8D]),
+        ThemeSpec(id: "library", name: "Library",
+                  light: [0xF7F1E6, 0xEDE4D3, 0xF2EADB, 0xE2D6C1, 0x36291F, 0x85735F, 0xB9A891, 0x9C3D33, 0xE7B3A9],
+                  dark: [0x1F1914, 0x1A1511, 0x261F18, 0x33291F, 0xEDE1CF, 0xA59580, 0x6B5D4C, 0xD07A6C, 0x8A3028]),
+    ]
+    static var current: ThemeSpec {
+        let id = UserDefaults.standard.string(forKey: "theme") ?? "paper"
+        return themes.first { $0.id == id } ?? themes[0]
+    }
+    private static func c(_ i: Int) -> Color { let t = current; return Color(light: t.light[i], dark: t.dark[i]) }
+    private static var paperLight: UInt32 { current.light[0] }
+    private static var paperDark: UInt32 { current.dark[0] }
+
+    static var paper: Color { c(0) }
+    static var sidebar: Color { c(1) }
+    static var todayTint: Color { c(2) }
+    static var line: Color { c(3) }
+    static var ink: Color { c(4) }
+    static var inkSoft: Color { c(5) }
+    static var inkFaint: Color { c(6) }
+    static var accent: Color { c(7) }
+    static var accentOnInk: Color { c(8) }
 
     static let palette: [(name: String, hex: UInt32)] = [
         ("Clay", 0xC9805F), ("Honey", 0xCB9D45), ("Sage", 0x7C9E78), ("Moss", 0x939B5A),
@@ -121,10 +153,13 @@ enum Theme {
 /// Applies the Appearance setting (Paper, Evening or the system's).
 struct AppearanceModifier: ViewModifier {
     @AppStorage("appearance") private var appearance = "light"
+    @AppStorage("theme") private var theme = "paper"
     func body(content: Content) -> some View {
         // Set on the whole app (not per view), so every open window, popover and the menu bar switch together,
         // including back to the Mac's own setting, which a per-view color scheme doesn't always pick up.
+        // A new theme redraws everything, so every color picks it up.
         content
+            .id(theme)
             .onAppear { AppearanceModifier.apply(appearance) }
             .onChange(of: appearance) { _, new in AppearanceModifier.apply(new) }
     }
@@ -474,6 +509,7 @@ private struct SaveFile: Codable {
 /// per device (they depend on that device's notifications and screen). Same names as the web version.
 struct SyncedSettings: Codable, Equatable {
     var appearance: String?
+    var theme: String?
     var weekStartsMonday: Bool?
     var hourHeight: Double?
     var exactTimes: Bool?
@@ -488,6 +524,7 @@ struct SyncedSettings: Codable, Equatable {
         func flag(_ k: String, _ fallback: Bool) -> Bool { d.object(forKey: k) == nil ? fallback : d.bool(forKey: k) }
         return SyncedSettings(
             appearance: d.string(forKey: "appearance") ?? "light",
+            theme: d.string(forKey: "theme") ?? "paper",
             weekStartsMonday: d.bool(forKey: "weekStartsMonday"),
             hourHeight: Double(model.hourHeight),
             exactTimes: model.exactTimes,
@@ -591,6 +628,7 @@ final class AppModel: ObservableObject {
         defer { applyingRemote = false }
         let d = UserDefaults.standard
         if let v = s.appearance, ["light", "dark", "system"].contains(v) { d.set(v, forKey: "appearance") }
+        if let v = s.theme, Theme.themes.contains(where: { $0.id == v }), v != d.string(forKey: "theme") { d.set(v, forKey: "theme") }
         if let v = s.weekStartsMonday, v != Day.weekStartsMonday { d.set(v, forKey: "weekStartsMonday"); realignWeek() }
         if let v = s.hourHeight, let step = hourHeightSteps.first(where: { abs($0 - CGFloat(v)) < 0.5 }), step != hourHeight {
             withAnimation(.snappy) { hourHeight = step }
@@ -3805,10 +3843,14 @@ struct SettingsView: View {
         case .general:
             SettingRow("Appearance") {
                 Picker("", selection: $appearance) {
-                    Text("Paper (light)").tag("light")
-                    Text("Evening (dark)").tag("dark")
+                    Text("Light").tag("light")
+                    Text("Dark").tag("dark")
                     Text("Match my Mac").tag("system")
                 }
+            }
+            RowDivider()
+            SettingRow("Theme", note: "Colors for the page, text and buttons. Class colors stay the same.") {
+                ThemePicker()
             }
             RowDivider()
             SettingRow("Week starts on") {
@@ -4023,6 +4065,46 @@ extension SettingsView {
 }
 
 /// One line of a settings card: a label (with an optional note under it) and its control on the right.
+/// A row of little swatches, each a tiny page in that theme: sidebar, a line of ink and the accent.
+struct ThemePicker: View {
+    @AppStorage("theme") private var theme = "paper"
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        HStack(spacing: 10) {
+            ForEach(Theme.themes, id: \.id) { t in
+                let c = scheme == .dark ? t.dark : t.light
+                let on = t.id == theme
+                Button { theme = t.id } label: {
+                    VStack(spacing: 4) {
+                        ZStack(alignment: .topLeading) {
+                            RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color(hex: c[0]))
+                            Rectangle().fill(Color(hex: c[1])).frame(width: 12)
+                            RoundedRectangle(cornerRadius: 1.5).fill(Color(hex: c[4]).opacity(0.8))
+                                .frame(width: 18, height: 3).offset(x: 17, y: 9)
+                            RoundedRectangle(cornerRadius: 3).fill(Color(hex: c[7]))
+                                .frame(width: 12, height: 7).offset(x: 17, y: 17)
+                        }
+                        .frame(width: 44, height: 32)
+                        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color(hex: c[3])))
+                        .padding(3)
+                        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .strokeBorder(on ? Theme.accent : .clear, lineWidth: 2))
+                        Text(t.name).font(.system(size: 11, weight: on ? .semibold : .regular))
+                            .foregroundStyle(on ? Theme.ink : Theme.inkSoft)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(t.name)
+                .accessibilityLabel("\(t.name) theme")
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+    }
+}
+
 struct SettingRow<Control: View>: View {
     let title: String
     let note: String?

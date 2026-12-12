@@ -14,7 +14,7 @@ const HOUR_NAMES = ['Snug', 'Compact', 'Normal', 'Roomy', 'Spacious', 'Tall', 'T
 const DEFAULT_HOUR = 56;
 const MIN_READABLE = 44;       // a short class is drawn at least this tall, so its name stays readable
 const DEFAULTS = {
-  appearance: 'light', weekStartsMonday: false, hourHeight: DEFAULT_HOUR, exactTimes: false,
+  appearance: 'light', theme: 'paper', weekStartsMonday: false, hourHeight: DEFAULT_HOUR, exactTimes: false,
   resizeChangesTime: true, snapMinutes: 15, newClassMinutes: 60, dimPast: true,
   reminderMinutes: 5, notify: false, sidebar: true,
 };
@@ -122,9 +122,25 @@ function isDark() {
   const a = S.settings.appearance;
   return a === 'dark' || (a === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
 }
+// Themes: each a page, a sidebar, ink and one accent, in a light and a dark version. Warm, muted colors
+// (nothing saturated), so the class colors stay the brightest thing on screen. Same values as the Mac app.
+const THEMES = {
+  paper:    { name: 'Paper',    light: ['#FBF8F3', '#F3EEE6', '#F9F2E7', '#EAE3D8', '#3A332D', '#887E75', '#B8AEA3', '#BF6449', '#F3B7A0'],
+                                dark:  ['#201D1A', '#1A1816', '#25211D', '#2F2A25', '#EAE2D7', '#9E948A', '#675F57', '#D9876B', '#A9492F'] },
+  sage:     { name: 'Sage',     light: ['#F6F7F1', '#ECEEE4', '#F0F2E8', '#E0E3D6', '#2F352D', '#7A8274', '#ADB4A5', '#6F8A5E', '#C4D6B4'],
+                                dark:  ['#1B1F1A', '#161915', '#212620', '#2B3129', '#E3E8DD', '#97A08F', '#5D6658', '#9DB98A', '#55703F'] },
+  lavender: { name: 'Lavender', light: ['#F9F7FB', '#EFEBF4', '#F4F0F8', '#E4DEEC', '#35303D', '#827A8E', '#B5AEC0', '#8A6BAE', '#D3C2E8'],
+                                dark:  ['#1E1B22', '#19161C', '#241F29', '#2F2935', '#E8E2EF', '#9D94A8', '#635B6D', '#B79AD6', '#6E4E92'] },
+  harbor:   { name: 'Harbor',   light: ['#F5F7F8', '#EAEEF1', '#EFF3F6', '#DEE4E9', '#2C343B', '#76818B', '#A9B3BC', '#4F7FA3', '#B9D2E6'],
+                                dark:  ['#191D21', '#15181B', '#1E2328', '#283038', '#E0E6EC', '#8F9AA5', '#58636E', '#84AFCF', '#3E6B8D'] },
+  library:  { name: 'Library',  light: ['#F7F1E6', '#EDE4D3', '#F2EADB', '#E2D6C1', '#36291F', '#85735F', '#B9A891', '#9C3D33', '#E7B3A9'],
+                                dark:  ['#1F1914', '#1A1511', '#261F18', '#33291F', '#EDE1CF', '#A59580', '#6B5D4C', '#D07A6C', '#8A3028'] },
+};
+const THEME_VARS = ['--paper', '--sidebar', '--today', '--line', '--ink', '--ink-soft', '--ink-faint', '--accent', '--accent-on-ink'];
+const themeColors = () => (THEMES[S.settings.theme] || THEMES.paper)[isDark() ? 'dark' : 'light'];
 function evVars(i) {
   const c = colorOf(i), dark = isDark();
-  const paper = dark ? '#201D1A' : '#FBF8F3';
+  const paper = themeColors()[0];
   const fill = mix(c, paper, dark ? 0.68 : 0.78), strong = mix(c, paper, dark ? 0.58 : 0.70);
   const ink = mix(c, dark ? '#F6EFE6' : '#2A231E', 0.55);
   return `--c:${c};--fill:${fill};--fill-strong:${strong};--evink:${ink}`;
@@ -179,9 +195,10 @@ function normalizeEvent(e) {
 const saveFile = () => ({ version: 1, events: S.events, homework: S.homework, settings: syncedSettings() });
 
 // Synced everywhere you sign in. Reminders and the sidebar stay per device (notifications and screen size differ).
-const SYNCED = ['appearance', 'weekStartsMonday', 'hourHeight', 'exactTimes', 'newClassMinutes', 'dimPast', 'resizeChangesTime', 'snapMinutes'];
+const SYNCED = ['appearance', 'theme', 'weekStartsMonday', 'hourHeight', 'exactTimes', 'newClassMinutes', 'dimPast', 'resizeChangesTime', 'snapMinutes'];
 const VALID = {
   appearance: v => ['light', 'dark', 'system'].includes(v),
+  theme: v => typeof v === 'string' && v in THEMES,
   weekStartsMonday: v => typeof v === 'boolean',
   hourHeight: v => HOUR_STEPS.includes(v),
   exactTimes: v => typeof v === 'boolean',
@@ -382,7 +399,9 @@ function toast(text, undoable = true) {
 function applyTheme() {
   const dark = isDark();
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-  $('meta[name="theme-color"]').content = dark ? '#201D1A' : '#FBF8F3';
+  const c = themeColors();
+  THEME_VARS.forEach((v, i) => document.documentElement.style.setProperty(v, c[i]));
+  $('meta[name="theme-color"]').content = c[0];
   document.documentElement.style.setProperty('--hour', S.settings.hourHeight + 'px');
 }
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (S.settings.appearance === 'system') render(); });
@@ -1026,8 +1045,10 @@ function renderEditor(first = false) {
   const sel = active ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
   const err = draftErrors(d);
   const sums = classSummaries();
+  const bodyTop = el.querySelector('.body')?.scrollTop || 0;
   const wdBtns = weekdayOrder().map(wd => `<button type="button" class="${d.weekdays.includes(wd) ? 'on' : ''}" data-wd="${wd}" aria-pressed="${d.weekdays.includes(wd)}">${esc(wdName(wd).slice(0, 2))}</button>`).join('');
-  el.innerHTML = `<div class="card editor" role="dialog" aria-modal="true" aria-label="${d.editingID ? 'Edit class' : 'New class'}">
+  // Only the first draw plays the opening animation; later redraws (a click inside) stay put.
+  el.innerHTML = `<div class="card editor ${first ? '' : 'still'}" role="dialog" aria-modal="true" aria-label="${d.editingID ? 'Edit class' : 'New class'}">
     <div class="head"><h2>${d.editingID ? 'Edit class' : 'New class'}</h2><div class="sub" id="ed-sub"></div></div>
     <div class="body">
       <div class="group-box">
@@ -1071,6 +1092,7 @@ function renderEditor(first = false) {
   </div>`;
   refreshEditorMeta();
   wireEditor(el);
+  el.querySelector('.body').scrollTop = bodyTop;
   if (first) { if (!d.editingID) $('#ed-name').focus(); }
   else if (active) {
     const f = el.querySelector(`[data-f="${active}"]${document.activeElement?.dataset?.i ? `[data-i="${document.activeElement.dataset.i}"]` : ''}`);
@@ -1233,6 +1255,16 @@ const sw = (id, on) => `<label class="switch"><input type="checkbox" id="${id}" 
 const sel = (id, opts, v) => `<select id="${id}">${opts.map(([val, t]) => `<option value="${esc(val)}" ${String(val) === String(v) ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
 
 
+/// A row of little swatches, each a tiny page in that theme: paper, a line of ink and the accent.
+function themePicker(cur) {
+  const dark = isDark();
+  return `<div class="theme-pick" role="radiogroup" aria-label="Theme">${Object.entries(THEMES).map(([id, t]) => {
+    const c = t[dark ? 'dark' : 'light'];
+    return `<button type="button" role="radio" aria-checked="${id === (cur || 'paper')}" data-theme-pick="${id}" title="${t.name}">
+      <span class="sw" style="background:${c[0]};border-color:${c[3]}"><span class="sb" style="background:${c[1]}"></span><span class="ink" style="background:${c[4]}"></span><span class="ac" style="background:${c[7]}"></span></span>
+      <span class="nm">${t.name}</span></button>`;
+  }).join('')}</div>`;
+}
 function renderSettings() {
   const pages = $('#settings-pages'); if (!pages) return;
   const top = pages.scrollTop;
@@ -1265,7 +1297,8 @@ function renderSettings() {
   pages.innerHTML = `
     <section id="sec-account"><h3>Account</h3><div class="group-box">${account}</div></section>
     <section id="sec-general"><h3>General</h3><div class="group-box">
-      ${srow('Appearance', '', sel('s-appearance', [['light', 'Paper (light)'], ['dark', 'Evening (dark)'], ['system', 'Match my device']], st.appearance))}
+      ${srow('Appearance', '', sel('s-appearance', [['light', 'Light'], ['dark', 'Dark'], ['system', 'Match my device']], st.appearance))}
+      ${srow('Theme', 'Colors for the page, text and buttons. Class colors stay the same.', themePicker(st.theme))}
       ${srow('Week starts on', '', sel('s-monday', [['false', 'Sunday'], ['true', 'Monday']], st.weekStartsMonday))}
     </div></section>
     <section id="sec-calendar"><h3>Calendar</h3><div class="group-box">
@@ -1291,7 +1324,8 @@ function renderSettings() {
   pages.scrollTop = top;
 
   const on = (id, f) => { const x = $('#' + id); if (x) x.onchange = () => f(x); };
-  on('s-appearance', x => { setSetting('appearance', x.value); render(); });
+  on('s-appearance', x => { setSetting('appearance', x.value); render(); renderSettings(); });
+  document.querySelectorAll('[data-theme-pick]').forEach(b => b.onclick = () => { setSetting('theme', b.dataset.themePick); render(); renderSettings(); });
   on('s-monday', x => { setSetting('weekStartsMonday', x.value === 'true'); S.weekStart = startOfWeek(S.focusKey); mmMonth = null; render(); });
   on('s-hour', x => { setSetting('hourHeight', Number(x.value)); render(); });
   on('s-exact', x => { setSetting('exactTimes', x.checked); render(); });
