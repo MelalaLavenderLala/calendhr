@@ -545,7 +545,9 @@ function renderGrid() {
     const y = r.from / 60 * H, h = Math.max((r.to - r.from) / 60 * H, 4);
     html += `<div class="overlap-bar" style="left:${r.day * colW + colW - 7}px;top:${y}px;height:${h}px" title="Overlap, ${esc(range(r.from, r.to))}"></div>`;
   }
-  if (ti >= 0) html += `<div class="now-line" style="left:${ti * colW}px;width:${colW}px;top:${nowMinutes() / 60 * H - 0.75}px"></div>`;
+  // The time line runs behind classes (one that's on now tints the part that's passed); the dot stays on top.
+  if (ti >= 0) html += `<div class="now-line" style="left:${ti * colW}px;width:${colW}px;top:${nowMinutes() / 60 * H - 0.75}px"></div>`
+    + `<div class="now-dot" style="left:${ti * colW}px;top:${nowMinutes() / 60 * H}px"></div>`;
   daysEl.innerHTML = html;
 }
 
@@ -573,8 +575,10 @@ function eventHTML(p, days, colW, H, exact) {
   const repeat = e.repeatsWeekly && !compact ? ' ' + icon('repeat', 'tiny') : '';
   const z = selected ? 50 : 1 + Math.round(start / 20);
   const vars = evVars(e.colorIndex);
-  let out = `<div class="ev ${compact ? 'compact' : ''} ${tall ? 'tall' : ''} ${selected ? 'selected' : ''} ${past ? 'past' : ''}"
-    data-pid="${esc(p.id)}" style="${vars};left:${x + 2}px;top:${y}px;width:${cardW}px;height:${h}px;z-index:${z}"
+  const nowM = nowMinutes(), nowIn = !pend && days[dayIdx] === todayKey() && nowM >= start && nowM < timeEnd;
+  const nowVar = nowIn ? `;--now:${(nowM - start) / 60 * H}px` : '';
+  let out = `<div class="ev ${compact ? 'compact' : ''} ${tall ? 'tall' : ''} ${selected ? 'selected' : ''} ${past ? 'past' : ''} ${nowIn ? 'now-in' : ''}"
+    data-pid="${esc(p.id)}" style="${vars}${nowVar};left:${x + 2}px;top:${y}px;width:${cardW}px;height:${h}px;z-index:${z}"
     title="${esc(e.name)}, ${esc(range(o.start, o.end))}" role="button" tabindex="0"
     aria-label="${esc(e.name)}, ${esc(range(o.start, o.end))}${exact && p.overlaps ? ', overlaps another class' : ''}">
     <div class="body"><div class="name">${esc(e.name)}</div><div class="time">${esc(timeText)}${repeat}</div>

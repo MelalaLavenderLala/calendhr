@@ -1548,7 +1548,9 @@ struct WeekView: View {
             ForEach(lay.placed) { p in eventView(p, days: days, colW: colW) }
             if model.exactTimes { overlapMarks(lay.overlaps, colW: colW) }
             ghost(days: days, colW: colW)
-            NowLine(days: days, colW: colW, hourHeight: hourHeight).allowsHitTesting(false).zIndex(95)
+            // The time line runs behind classes so it never crosses their words; the dot stays on top.
+            NowLine(days: days, colW: colW, hourHeight: hourHeight, part: .line).allowsHitTesting(false).zIndex(0.5)
+            NowLine(days: days, colW: colW, hourHeight: hourHeight, part: .dot).allowsHitTesting(false).zIndex(95)
         }
         // Lets the landing spot fade and grow in when a drag starts, and fade out on drop.
         .animation(.snappy(duration: 0.22), value: drag?.kind == .move)
@@ -1666,7 +1668,8 @@ struct WeekView: View {
         if pending?.occ.id == o.id && !p.continuation { shownStart = start }
         return EventCard(occ: o, start: shownStart, end: shownEnd, height: h,
                          lifted: lifted, selected: selected, past: dimPast && o.endDate < Date() && !isDragged,
-                         continuation: p.continuation, overlapMark: exact && p.overlaps)
+                         continuation: p.continuation, overlapMark: exact && p.overlaps,
+                         dayKey: days[dayIdx], hourHeight: hourHeight, topMinute: start, bottomMinute: timeEnd)
             .frame(width: cardW, height: h)
             .overlay(alignment: .topLeading) {
                 // Exact Times: a bracket in the class's color, from its exact start to its exact end.
@@ -1977,9 +1980,11 @@ struct GridBackground: View {
 }
 
 struct NowLine: View {
+    enum Part { case line, dot }
     let days: [String]
     let colW: CGFloat
     let hourHeight: CGFloat
+    var part: Part = .line
 
     var body: some View {
         TimelineView(.everyMinute) { ctx in
@@ -1989,12 +1994,15 @@ struct NowLine: View {
                 if let i = days.firstIndex(of: k) {
                     let c = Calendar.current.dateComponents([.hour, .minute], from: ctx.date)
                     let y = CGFloat((c.hour ?? 0) * 60 + (c.minute ?? 0)) / 60 * hourHeight
-                    Rectangle().fill(Theme.accent)
-                        .frame(width: colW, height: 1.5)
-                        .offset(x: CGFloat(i) * colW, y: y - 0.75)
-                    Circle().fill(Theme.accent)
-                        .frame(width: 7, height: 7)
-                        .offset(x: CGFloat(i) * colW - 3.5, y: y - 3.5)
+                    if part == .line {
+                        Rectangle().fill(Theme.accent)
+                            .frame(width: colW, height: 1.5)
+                            .offset(x: CGFloat(i) * colW, y: y - 0.75)
+                    } else {
+                        Circle().fill(Theme.accent)
+                            .frame(width: 7, height: 7)
+                            .offset(x: CGFloat(i) * colW - 3.5, y: y - 3.5)
+                    }
                 }
             }
         }
@@ -2029,6 +2037,12 @@ struct EventCard: View {
     var continuation = false
     /// Exact Times: this class overlaps another one.
     var overlapMark = false
+    /// The day column this box sits in, and the hour height, to draw the time line inside it.
+    var dayKey = ""
+    var hourHeight: CGFloat = 0
+    /// The minutes the box's top and the class's real end sit at in that column.
+    var topMinute = 0
+    var bottomMinute = 0
     @State private var hover = false
 
     var body: some View {
@@ -2039,6 +2053,18 @@ struct EventCard: View {
         let shape = RoundedRectangle(cornerRadius: Theme.r(6), style: .continuous)
         ZStack(alignment: .topLeading) {
             shape.fill(Theme.fill(ci, strong: hover || lifted || selected))
+            if !lifted && hourHeight > 0 {
+                // Inside a class that's on now, no line crosses the words: the part that's passed gets a soft tint.
+                TimelineView(.everyMinute) { ctx in
+                    let c = Calendar.current.dateComponents([.hour, .minute], from: ctx.date)
+                    let m = (c.hour ?? 0) * 60 + (c.minute ?? 0)
+                    if Day.key(ctx.date) == dayKey && m >= topMinute && m < bottomMinute {
+                        Rectangle().fill(Theme.accent.opacity(0.16))
+                            .frame(maxWidth: .infinity).frame(height: CGFloat(m - topMinute) / 60 * hourHeight)
+                    }
+                }
+                .allowsHitTesting(false)
+            }
             Rectangle().fill(Theme.color(ci)).frame(width: 3)
             Group {
                 if tiny {
