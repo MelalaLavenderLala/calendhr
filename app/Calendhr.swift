@@ -673,6 +673,8 @@ final class AppModel: ObservableObject {
     @Published var focusDate = Date()
     @Published var draft: Draft?
     @Published var popoverID: String?
+    /// When a class's details last closed by a click outside them, so that click doesn't also start a new class.
+    var popoverClosedAt = Date.distantPast
     @Published var toast: Toast?
     @Published var scrollRequest = ScrollRequest(hour: 14)
     @Published var hourHeight: CGFloat = defaultHourHeight {
@@ -1423,6 +1425,8 @@ struct WeekView: View {
     @AppStorage("dimPast") private var dimPast = true
     @State private var pending: PendingChange?
     @State private var selection: Selection?
+    /// The grid press started while a class's details were open: it only closes them.
+    @State private var closingPress: Bool?
     @State private var deleting: Occurrence?
 
     private var hourHeight: CGFloat { model.hourHeight }
@@ -1563,7 +1567,10 @@ struct WeekView: View {
     private func createGesture(days: [String], colW: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .named("grid"))
             .onChanged { v in
-                if selection == nil { model.popoverID = nil }
+                if closingPress == nil {
+                    closingPress = model.popoverID != nil || Date().timeIntervalSince(model.popoverClosedAt) < 1
+                }
+                if closingPress == true { model.popoverID = nil; return }
                 let idx = min(max(Int(v.startLocation.x / colW), 0), 6)
                 let anchor = min(max(minutes(atY: v.startLocation.y) / snapMinutes * snapMinutes, 0), 1440 - snapMinutes)
                 let cur = min(max(snap(minutes(atY: v.location.y)), 0), 1440)
@@ -1575,7 +1582,9 @@ struct WeekView: View {
                 withAnimation(.snappy(duration: 0.12)) { selection = s }
             }
             .onEnded { v in
-                guard var s = selection else { return }
+                let closing = closingPress == true
+                closingPress = nil
+                guard !closing, var s = selection else { return }
                 if !s.dragged {
                     let st = min(max(minutes(atY: v.startLocation.y) / 30 * 30, 0), 1380)
                     s.start = st; s.end = st + newClassMinutes
@@ -1688,7 +1697,7 @@ struct WeekView: View {
 
     private func popoverBinding(_ id: String) -> Binding<Bool> {
         Binding(get: { model.popoverID == id && drag == nil && pending == nil },
-                set: { if !$0 && model.popoverID == id { model.popoverID = nil } })
+                set: { if !$0 && model.popoverID == id { model.popoverClosedAt = Date(); model.popoverID = nil } })
     }
 
     private func resizeEnd(_ o: Occurrence, _ t: CGSize) -> Int {

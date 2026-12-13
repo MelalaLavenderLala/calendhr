@@ -890,6 +890,8 @@ function onGridDown(ev) {
     if (!p) return;
     S.drag = { kind: ev.target.closest('[data-resize]') ? 'resize' : 'press', p, card, startPt: pt, cur: pt, startClient: { x: ev.clientX, y: ev.clientY } };
   } else {
+    // With a class's details open, clicking empty space only closes them, like the editor.
+    if (S.popoverId) { ev.preventDefault(); return closePopover(); }
     const colW = colWidth(), idx = clamp(Math.floor(pt.x / colW), 0, 6);
     const anchor = clamp(Math.floor(pt.y / hh() * 60 / snapM()) * snapM(), 0, 1440 - snapM());
     S.drag = { kind: 'create', idx, anchor, startPt: pt, cur: pt, moved: false };
