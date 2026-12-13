@@ -58,6 +58,25 @@ async function start() {
     state.syncing = false; app.refreshAccount();
   };
 
+  // Once a day, notes that this account used Calendhr on the web, for the owner's dashboard.
+  // It holds dates, a class count and the theme only: no names, emails or class details.
+  let activityDay = '';
+  const recordActivity = async () => {
+    const uid = state.user?.uid, today = new Date().toISOString().slice(0, 10);
+    if (!uid || activityDay === today) return;
+    activityDay = today;
+    try {
+      const r = fs.doc(db, 'activity', uid), snap = await fs.getDoc(r);
+      const old = snap.exists() ? snap.data() : {}, now = Date.now(), f = app.getFile();
+      await fs.setDoc(r, {
+        first: old.first || now, last: now, lastWeb: now, lastMac: old.lastMac || 0,
+        days: [...new Set([...(old.days || []), today])].sort().slice(-60),
+        classes: (f.events || []).length, theme: String(f.settings?.theme || 'paper').slice(0, 20),
+      });
+    } catch {}
+  };
+  setInterval(recordActivity, 60 * 60 * 1000);
+
   // Sends the latest copy (classes and settings) shortly after the last change.
   state.push = () => { clearTimeout(pushTimer); pushTimer = setTimeout(() => write(app.getFile()), 400); };
   // Signing in on purpose merges this browser's classes into the account; reopening the page doesn't.
@@ -91,6 +110,7 @@ async function start() {
       }
       justSignedIn = false;
     } catch (e) { state.error = friendly(e); app.refreshAccount(); }
+    recordActivity();
 
     // From now on, changes made anywhere show up here right away.
     unsub = fs.onSnapshot(ref(user.uid), snap => {

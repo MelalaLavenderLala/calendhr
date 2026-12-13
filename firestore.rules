@@ -1,7 +1,13 @@
 rules_version = '2';
 // Each account can read and write only its own classes, at users/{its own id}.
+// Each account also keeps a small activity note at activity/{its own id}: when it was last used,
+// on the web or the Mac, how many classes it has and its theme. No names, emails or class details.
+// Only the owner's account can read everyone's activity notes, for the dashboard.
 service cloud.firestore {
   match /databases/{database}/documents {
+    function isOwner() {
+      return request.auth != null && request.auth.uid == 'e6QlAV9ZzkfybgP3yD24tQRZPrs2';
+    }
     match /users/{uid} {
       allow read, delete: if request.auth != null && request.auth.uid == uid;
       allow create, update: if request.auth != null && request.auth.uid == uid
@@ -9,6 +15,17 @@ service cloud.firestore {
         && request.resource.data.data is string
         && request.resource.data.data.size() < 900000
         && request.resource.data.updated is int;
+    }
+    match /activity/{uid} {
+      allow read: if request.auth != null && (request.auth.uid == uid || isOwner());
+      allow delete: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['first', 'last', 'lastWeb', 'lastMac', 'days', 'classes', 'theme'])
+        && request.resource.data.first is int && request.resource.data.last is int
+        && request.resource.data.lastWeb is int && request.resource.data.lastMac is int
+        && request.resource.data.days is list && request.resource.data.days.size() <= 60
+        && request.resource.data.classes is int
+        && request.resource.data.theme is string && request.resource.data.theme.size() < 24;
     }
   }
 }

@@ -67,6 +67,14 @@ publish the rules in `firestore.rules`, and add a web app. Put its `apiKey`, `au
 `appId` in `docs/config.js`, and the same `apiKey` and `projectId` in `CloudConfig` in `app/Calendhr.swift`.
 These keys are public by design; the rules are what keep each account's classes private.
 
+### Dashboard
+`dashboard.html` on the website shows how many people use Calendhr: accounts, people active today and
+in the last 7 and 30 days, new accounts, a chart of active people per day, web vs Mac, and themes.
+Once a day each signed-in copy saves a small note at `activity/{id}`: dates, a class count and the theme.
+It has no names, emails or class details. The rules let only the owner's account (its id is in
+`firestore.rules`) read everyone's notes. People who use Calendhr without signing in aren't counted.
+Add `?demo` to the address to see the page with made-up numbers.
+
 ## Build
 - `Build Calendhr.command` builds, installs in Applications and reopens the app. Needs Apple's command
   line tools (`xcode-select --install`).

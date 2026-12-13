@@ -3659,6 +3659,7 @@ final class CloudSync: ObservableObject {
         await push()
         lastSync = Date()
         watch()
+        Task { await recordActivity() }
     }
 
     private func store(_ a: StoredAccount) {
@@ -3708,7 +3709,7 @@ final class CloudSync: ObservableObject {
                 "data": ["stringValue": raw],
                 "updated": ["integerValue": String(Int64(Date().timeIntervalSince1970 * 1000))],
             ]]
-            _ = try await firestore("PATCH", uid: account.uid, body: body)
+            _ = try await firestore("PATCH", path: "users/\(account.uid)", body: body)
             lastSynced = raw
             lastSync = Date()
             problem = nil
@@ -3729,6 +3730,7 @@ final class CloudSync: ObservableObject {
             }
             problem = nil
             lastSync = Date()
+            Task { await recordActivity() }
             guard remote.raw != lastSynced else { return }
             let sameSettings = remote.settings == nil || remote.settings == SyncedSettings.current(model)
             if remote.events == model.events && (remote.homework ?? model.homework) == model.homework && sameSettings {
@@ -3748,13 +3750,44 @@ final class CloudSync: ObservableObject {
         }
     }
 
+    // MARK: Activity
+
+    private var activityDay: String?
+
+    /// Once a day, notes that this account used Calendhr on the Mac, for the owner's dashboard.
+    /// It holds dates, a class count and the theme only: no names, emails or class details.
+    private func recordActivity() async {
+        guard let model, let account else { return }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = TimeZone(identifier: "UTC"); f.dateFormat = "yyyy-MM-dd"
+        let today = f.string(from: Date())
+        guard activityDay != today else { return }
+        activityDay = today
+        do {
+            let old = (try await firestore("GET", path: "activity/\(account.uid)", body: nil))?["fields"] as? [String: Any] ?? [:]
+            func int(_ k: String) -> Int64? { Int64((old[k] as? [String: Any])?["integerValue"] as? String ?? "") }
+            let oldDays = ((old["days"] as? [String: Any])?["arrayValue"] as? [String: Any])?["values"] as? [[String: Any]] ?? []
+            var days = Set(oldDays.compactMap { $0["stringValue"] as? String })
+            days.insert(today)
+            let now = Int64(Date().timeIntervalSince1970 * 1000)
+            func iv(_ v: Int64) -> [String: Any] { ["integerValue": String(v)] }
+            let theme = String((UserDefaults.standard.string(forKey: "theme") ?? "paper").prefix(20))
+            let body: [String: Any] = ["fields": [
+                "first": iv(int("first") ?? now), "last": iv(now), "lastMac": iv(now), "lastWeb": iv(int("lastWeb") ?? 0),
+                "days": ["arrayValue": ["values": days.sorted().suffix(60).map { ["stringValue": $0] }]],
+                "classes": iv(Int64(model.events.count)), "theme": ["stringValue": theme],
+            ]]
+            _ = try await firestore("PATCH", path: "activity/\(account.uid)", body: body)
+        } catch {}
+    }
+
     // MARK: Network
 
     private struct Remote { let raw: String; let events: [ClassEvent]; let homework: [Homework]?; let settings: SyncedSettings?; let updated: Date }
 
     private func fetch() async throws -> Remote? {
         guard let account else { return nil }
-        guard let doc = try await firestore("GET", uid: account.uid, body: nil),
+        guard let doc = try await firestore("GET", path: "users/\(account.uid)", body: nil),
               let fields = doc["fields"] as? [String: Any],
               let raw = (fields["data"] as? [String: Any])?["stringValue"] as? String else { return nil }
         guard let file = try? JSONDecoder().decode(SaveFile.self, from: Data(raw.utf8)) else {
@@ -3765,9 +3798,9 @@ final class CloudSync: ObservableObject {
         return Remote(raw: raw, events: file.events, homework: file.homework, settings: file.settings, updated: Date(timeIntervalSince1970: ms / 1000))
     }
 
-    private func firestore(_ method: String, uid: String, body: [String: Any]?) async throws -> [String: Any]? {
+    private func firestore(_ method: String, path: String, body: [String: Any]?) async throws -> [String: Any]? {
         let token = try await freshToken()
-        let url = URL(string: "https://firestore.googleapis.com/v1/projects/\(CloudConfig.projectId)/databases/(default)/documents/users/\(uid)")!
+        let url = URL(string: "https://firestore.googleapis.com/v1/projects/\(CloudConfig.projectId)/databases/(default)/documents/\(path)")!
         var req = URLRequest(url: url)
         req.httpMethod = method
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
