@@ -210,6 +210,14 @@ struct NextClassBlock: View {
     }
 }
 
+/// Dark or white text, whichever reads better on a filled color (WCAG contrast).
+private func onColor(_ c: Color) -> Color {
+    guard let n = NSColor(c).usingColorSpace(.sRGB) else { return .white }
+    func lin(_ v: CGFloat) -> CGFloat { v <= 0.03928 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+    let l = 0.2126 * lin(n.redComponent) + 0.7152 * lin(n.greenComponent) + 0.0722 * lin(n.blueComponent)
+    return 1.05 / (l + 0.05) >= (l + 0.05) / 0.0625 ? .white : Color(red: 0.114, green: 0.102, blue: 0.09)
+}
+
 struct JoinButton: View {
     let c: NextClass
     var body: some View {
@@ -217,7 +225,7 @@ struct JoinButton: View {
             Link(destination: link) {
                 Label(c.isVideo ? "Join" : "Open", systemImage: c.isVideo ? "video" : "arrow.up.right")
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(onColor(WTheme.color(c.colorIndex)))
                     .padding(.horizontal, 10).padding(.vertical, 4)
                     .background(Capsule().fill(WTheme.color(c.colorIndex)))
             }

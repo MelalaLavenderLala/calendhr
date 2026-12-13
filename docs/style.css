@@ -46,7 +46,7 @@ input, textarea, select { font: inherit; color: var(--ink); }
 [data-icon] { display: contents; }
 .ico.inline { display: inline-block; width: 14px; height: 14px; vertical-align: -2.5px; }
 .ico.tiny { display: inline-block; width: 10px; height: 10px; vertical-align: -1px; stroke-width: 2; }
-.ico.bold { width: 12px; height: 12px; stroke-width: 2.6; color: #fff; }
+.ico.bold { width: 12px; height: 12px; stroke-width: 2.6; color: var(--on-c, var(--on-accent, #fff)); }
 
 #app { display: flex; height: 100vh; height: 100dvh; }
 
@@ -64,8 +64,8 @@ input, textarea, select { font: inherit; color: var(--ink); }
 .hover-btn:disabled { opacity: .45; cursor: default; }
 .hover-btn.danger:hover:not(:disabled) { color: #d0453a; background: color-mix(in srgb, #d0453a 13%, transparent); }
 .hover-btn.icon-only { padding: 5px 6px; font-size: 18px; line-height: 16px; min-width: 28px; justify-content: center; }
-.hover-btn.toggle[aria-pressed="true"] { color: #fff; background: var(--accent); }
-.hover-btn.toggle[aria-pressed="true"]:hover { color: #fff; background: color-mix(in srgb, var(--accent) 85%, #fff); }
+.hover-btn.toggle[aria-pressed="true"] { color: var(--on-accent, #fff); background: var(--accent); }
+.hover-btn.toggle[aria-pressed="true"]:hover { color: var(--on-accent, #fff); background: color-mix(in srgb, var(--accent) 85%, #fff); }
 
 /* Regular buttons: filled (primary) or a quiet outline; they rise on hover and press in. */
 .cozy {
@@ -81,9 +81,9 @@ input, textarea, select { font: inherit; color: var(--ink); }
   transform: scale(1.04); box-shadow: 0 3px 6px rgba(0,0,0,.08);
 }
 .cozy:active:not(:disabled) { transform: scale(.96); box-shadow: none; }
-.cozy.primary { background: var(--btn, var(--accent)); border-color: transparent; color: #fff; font-weight: 600; }
+.cozy.primary { background: var(--btn, var(--accent)); border-color: transparent; color: var(--on-btn, var(--on-accent, #fff)); font-weight: 600; }
 .cozy.primary:hover:not(:disabled) {
-  color: #fff; background: color-mix(in srgb, var(--btn, var(--accent)) 78%, #fff);
+  color: var(--on-btn, var(--on-accent, #fff)); background: color-mix(in srgb, var(--btn, var(--accent)) 78%, #fff);
   border-color: rgba(255,255,255,.35); box-shadow: 0 3px 8px rgba(0,0,0,.22);
 }
 .cozy.primary:active:not(:disabled) { background: color-mix(in srgb, var(--btn, var(--accent)) 88%, #000); }
@@ -369,7 +369,7 @@ textarea.boxed { width: 100%; min-height: 72px; resize: vertical; }
 .swatches { display: flex; gap: 6px; justify-content: flex-end; flex: 1; }
 .swatches button {
   width: 22px; height: 22px; border-radius: 50%; border: 0; padding: 0; cursor: pointer; background: var(--c);
-  display: grid; place-items: center; color: #fff; font-size: 11px; font-weight: 700; transition: transform .1s ease;
+  display: grid; place-items: center; color: var(--on-c, #fff); font-size: 11px; font-weight: 700; transition: transform .1s ease;
 }
 .swatches button:hover { transform: scale(1.15); }
 .swatches button.on { box-shadow: 0 0 0 2px var(--paper), 0 0 0 3.5px var(--c); }

@@ -167,6 +167,13 @@ const curTheme = () => THEMES[S.settings.theme] || THEMES.paper;
 const THEME_VARS = ['--paper', '--sidebar', '--today', '--line', '--ink', '--ink-soft', '--ink-faint', '--accent', '--accent-on-ink'];
 // The theme color from the wheel tints the whole theme: page, sidebar, lines, text and buttons, each a
 // soft mix of your color into the right light or dark base. The theme's fonts and shapes stay. Same as the Mac app.
+// Dark or white text, whichever reads better on a filled color (WCAG contrast).
+function onColor(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex || ''); if (!m) return '#fff';
+  const n = parseInt(m[1], 16), lin = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+  const L = 0.2126 * lin(n >> 16) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255);
+  return 1.05 / (L + 0.05) >= (L + 0.05) / 0.0625 ? '#fff' : '#1d1a17';
+}
 function tintedColors(c, dark) {
   return dark
     ? [mix(c, '#161616', 0.9), mix(c, '#111111', 0.9), mix(c, '#1C1C1C', 0.86), mix(c, '#262626', 0.84),
@@ -443,6 +450,7 @@ function applyTheme() {
   const c = themeColors();
   const t = curTheme(), root = document.documentElement;
   THEME_VARS.forEach((v, i) => root.style.setProperty(v, c[i]));
+  root.style.setProperty('--on-accent', onColor(c[7]));
   root.style.setProperty('--serif', t.display);
   root.style.setProperty('--sans', t.body);
   root.style.setProperty('--rs', t.corners);
@@ -605,7 +613,7 @@ function renderSidebar() {
       <div class="name">${esc(e.name)}</div>
       <div class="when">${live ? '<span class="live">Live now</span> · ' : esc(whenText(n, now)) + ' · '}${esc(range(n.start, n.end))}</div>
       ${e.topic ? `<div class="topic">${esc(e.topic)}</div>` : ''}
-      ${link ? `<button class="cozy primary" style="--btn:${colorOf(e.colorIndex)}" data-join="0">${icon(isVideo(link) ? 'video' : 'arrowUpRight')}${isVideo(link) ? 'Join class' : 'Open link'}</button>` : ''}
+      ${link ? `<button class="cozy primary" style="--btn:${colorOf(e.colorIndex)};--on-btn:${onColor(colorOf(e.colorIndex))}" data-join="0">${icon(isVideo(link) ? 'video' : 'arrowUpRight')}${isVideo(link) ? 'Join class' : 'Open link'}</button>` : ''}
     </div>`;
     if (up.length > 1) {
       html += '<div class="up-list">' + up.slice(1).map((u, i) => `<button class="up-row" data-up="${i + 1}" style="--c:${colorOf(u.event.colorIndex)}">
@@ -773,7 +781,7 @@ function renderPopover() {
       <span class="li">${icon(isVideo(l) ? 'video' : 'link')}</span>
       <div class="lt"><div class="a">${esc(linkTitle(l))}</div><div class="b">${esc(linkHost(l))}</div></div>
       <button class="hover-btn" data-copy="${i}" title="Copy link" aria-label="Copy link">${icon('copy')}</button>
-      <button class="cozy small ${i === 0 ? 'primary' : ''}" style="--btn:${colorOf(e.colorIndex)}" data-open="${i}" title="${esc(l.url)}">${i === 0 ? 'Join' : 'Open'}</button>
+      <button class="cozy small ${i === 0 ? 'primary' : ''}" style="--btn:${colorOf(e.colorIndex)};--on-btn:${onColor(colorOf(e.colorIndex))}" data-open="${i}" title="${esc(l.url)}">${i === 0 ? 'Join' : 'Open'}</button>
     </div>`).join('');
   pop.innerHTML = `<div class="pop-head" style="--c:${colorOf(e.colorIndex)}">
       <span class="dot"></span>
@@ -1112,7 +1120,7 @@ function renderEditor(first = false) {
         </div>
         <div class="frow"><label for="ed-topic">Topic</label><input class="field grow" id="ed-topic" data-f="topic" placeholder="Optional" value="${esc(d.topic)}"></div>
         <div class="frow"><span class="lbl">Color</span><div class="swatches">${PALETTE.map(([n, c], i) =>
-          `<button type="button" class="${!isCustom(d.colorIndex) && pIndex(d.colorIndex) === i ? 'on' : ''}" style="--c:${c}" data-color="${i}" title="${n}" aria-label="${n}">${!isCustom(d.colorIndex) && pIndex(d.colorIndex) === i ? icon('check', 'bold') : ''}</button>`).join('')}<button type="button" class="wheel-sw ${isCustom(d.colorIndex) ? 'on' : ''}" id="ed-wheel" style="--c:${isCustom(d.colorIndex) ? colorOf(d.colorIndex) : 'transparent'}" title="Any color…" aria-label="Pick any color">${isCustom(d.colorIndex) ? icon('check', 'bold') : ''}</button></div></div>
+          `<button type="button" class="${!isCustom(d.colorIndex) && pIndex(d.colorIndex) === i ? 'on' : ''}" style="--c:${c};--on-c:${onColor(c)}" data-color="${i}" title="${n}" aria-label="${n}">${!isCustom(d.colorIndex) && pIndex(d.colorIndex) === i ? icon('check', 'bold') : ''}</button>`).join('')}<button type="button" class="wheel-sw ${isCustom(d.colorIndex) ? 'on' : ''}" id="ed-wheel" style="--c:${isCustom(d.colorIndex) ? colorOf(d.colorIndex) : 'transparent'};--on-c:${isCustom(d.colorIndex) ? onColor(colorOf(d.colorIndex)) : '#fff'}" title="Any color…" aria-label="Pick any color">${isCustom(d.colorIndex) ? icon('check', 'bold') : ''}</button></div></div>
       </div>
       <div class="group-box">
         <div class="frow"><label for="ed-day">${d.repeats ? 'Starts' : 'Date'}</label><span class="grow"></span><input type="date" class="boxed" id="ed-day" data-f="day" value="${d.day}"></div>
@@ -1688,8 +1696,8 @@ function renderSoon() {
   const html = `<div class="soon-band ${fresh ? 'fresh' : ''}" style="${evVars(e.colorIndex)}">
     <span class="soon-ico">${icon('bell')}</span>
     <div class="soon-text"><div class="n">${esc(e.name)}</div><div class="s">${esc(status)}</div></div>
-    <button class="cozy small soon-details" style="--btn:${colorOf(e.colorIndex)}">Details</button>
-    ${link ? `<button class="cozy small primary soon-join" style="--btn:${colorOf(e.colorIndex)}" title="${esc(link.url)}">${icon(isVideo(link) ? 'video' : 'arrowUpRight')}${isVideo(link) ? 'Join class' : 'Open link'}</button>` : ''}
+    <button class="cozy small soon-details" style="--btn:${colorOf(e.colorIndex)};--on-btn:${onColor(colorOf(e.colorIndex))}">Details</button>
+    ${link ? `<button class="cozy small primary soon-join" style="--btn:${colorOf(e.colorIndex)};--on-btn:${onColor(colorOf(e.colorIndex))}" title="${esc(link.url)}">${icon(isVideo(link) ? 'video' : 'arrowUpRight')}${isVideo(link) ? 'Join class' : 'Open link'}</button>` : ''}
     <button class="hover-btn soon-x" title="Hide this" aria-label="Hide this">${icon('xmark')}</button></div>`;
   if (el.dataset.html === html) return;
   el.dataset.html = html;

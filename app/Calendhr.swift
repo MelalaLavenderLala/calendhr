@@ -180,6 +180,13 @@ enum Theme {
     }
     static var accent: Color { c(7) }
     static var accentOnInk: Color { c(8) }
+    /// Dark or white text, whichever reads better on a filled color (WCAG contrast).
+    static func onColor(_ c: Color) -> Color {
+        guard let n = NSColor(c).usingColorSpace(.sRGB) else { return .white }
+        func lin(_ v: CGFloat) -> CGFloat { v <= 0.03928 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+        let l = 0.2126 * lin(n.redComponent) + 0.7152 * lin(n.greenComponent) + 0.0722 * lin(n.blueComponent)
+        return 1.05 / (l + 0.05) >= (l + 0.05) / 0.0625 ? .white : Color(red: 0.114, green: 0.102, blue: 0.09)
+    }
     static var look: ThemeSpec.Look { current.look }
 
     private static func has(_ family: String) -> Bool { NSFont(name: family, size: 12) != nil || NSFontManager.shared.availableMembers(ofFontFamily: family) != nil }
@@ -313,7 +320,7 @@ private struct CozyButtonBody: View {
         let inked = look == .typewriter || look == .notebook
         configuration.label
             .font(Theme.body(style.small ? 12 : 13, primary ? .semibold : .medium))
-            .foregroundStyle(primary ? Color.white : (on ? style.color : Theme.ink))
+            .foregroundStyle(primary ? Theme.onColor(style.color) : (on ? style.color : Theme.ink))
             .padding(.horizontal, style.small ? 10 : 14)
             .padding(.vertical, style.small ? 4 : 6)
             .background {
@@ -323,7 +330,8 @@ private struct CozyButtonBody: View {
                         .overlay(shape.strokeBorder(Color.white.opacity(on && !pressed ? 0.35 : 0), lineWidth: 1))
                         .overlay(shape.fill(Color.black.opacity(pressed ? 0.12 : 0)))
                 } else {
-                    shape.fill(on ? style.color.opacity(pressed ? 0.2 : 0.11) : Theme.ink.opacity(inked ? 0.02 : 0.06))
+                    shape.fill(look == .typewriter ? Theme.paper : Color.clear)
+                        .overlay(shape.fill(on ? style.color.opacity(pressed ? 0.2 : 0.11) : Theme.ink.opacity(inked ? 0.02 : 0.06)))
                         .overlay(shape.strokeBorder(on ? style.color.opacity(0.45) : inked ? Theme.ink.opacity(0.75) : Theme.line,
                                                     lineWidth: inked ? 1.3 : 1))
                 }
@@ -2343,7 +2351,7 @@ struct EditorSheet: View {
                                     Circle().fill(Theme.color(i))
                                         .frame(width: 18, height: 18)
                                         .overlay {
-                                            if on { Image(systemName: "checkmark").font(Theme.body(9, .bold)).foregroundStyle(.white) }
+                                            if on { Image(systemName: "checkmark").font(Theme.body(9, .bold)).foregroundStyle(Theme.onColor(Theme.color(i))) }
                                         }
                                         .padding(3)
                                         .contentShape(Circle())
@@ -4291,7 +4299,7 @@ struct AnyColorButton: View {
         let on = Theme.isCustom(index)
         Button { show = true } label: {
             WheelSwatch(color: on ? Theme.color(index) : nil, size: size)
-                .overlay { if on { Image(systemName: "checkmark").font(.system(size: 8, weight: .bold)).foregroundStyle(.white) } }
+                .overlay { if on { Image(systemName: "checkmark").font(.system(size: 8, weight: .bold)).foregroundStyle(Theme.onColor(Theme.color(index))) } }
                 .padding(3).contentShape(Circle())
         }
         .buttonStyle(.plain)
