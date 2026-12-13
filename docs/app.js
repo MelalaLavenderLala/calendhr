@@ -1401,6 +1401,10 @@ function renderSettings() {
   } else if (sync.user) {
     account = srow(`Signed in as ${esc(sync.user.email)}`, esc(sync.statusText || 'Your classes sync with the Mac app and any other browser you sign in on.'),
       '<button class="cozy small" id="acct-out">Sign Out</button>');
+    if (sync.user.uid === (window.CALENDHR_FIREBASE || {}).ownerUid) {
+      account += srow('Dashboard', 'How many people use Calendhr and how actively. Only your account can see it.',
+        '<a class="cozy small" href="dashboard.html" target="_blank" rel="noopener" style="text-decoration:none">Open Dashboard</a>');
+    }
   } else {
     const creating = S.acct.mode === 'up', shown = S.acct.show;
     const passField = (id, placeholder, auto) => `<div class="pass-field">

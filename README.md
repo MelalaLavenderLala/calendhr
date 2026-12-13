@@ -73,6 +73,7 @@ in the last 7 and 30 days, new accounts, a chart of active people per day, web v
 Once a day each signed-in copy saves a small note at `activity/{id}`: dates, a class count and the theme.
 It has no names, emails or class details. The rules let only the owner's account (its id is in
 `firestore.rules`) read everyone's notes. People who use Calendhr without signing in aren't counted.
+Your account gets an Open Dashboard button in Settings → Account, on the website and the Mac app.
 Add `?demo` to the address to see the page with made-up numbers.
 
 ## Build

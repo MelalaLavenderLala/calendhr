@@ -6,4 +6,6 @@ window.CALENDHR_FIREBASE = {
   authDomain: 'homeroom-b87a1.firebaseapp.com',
   projectId: 'homeroom-b87a1',
   appId: '1:284125379286:web:099ce953596eb4bd1e2777',
+  // The owner's account id: only it sees the Dashboard button (the Firestore rules guard the numbers).
+  ownerUid: 'e6QlAV9ZzkfybgP3yD24tQRZPrs2',
 };

@@ -3526,6 +3526,9 @@ enum CloudConfig {
     static let apiKey = "AIzaSyARV-g1ObhiaRciJMFDTksX6UIoaTM5-I4"
     static let projectId = "homeroom-b87a1"
     static var isSet: Bool { !apiKey.isEmpty && !projectId.isEmpty }
+    /// The owner's account: only it sees the Dashboard button (the Firestore rules guard the numbers).
+    static let ownerUid = "e6QlAV9ZzkfybgP3yD24tQRZPrs2"
+    static let dashboardURL = URL(string: "https://melalalavenderlala.github.io/calendhr/dashboard.html")!
 }
 
 private struct StoredAccount: Codable {
@@ -3563,6 +3566,7 @@ final class CloudSync: ObservableObject {
         .appendingPathComponent("Calendhr/account.json")
 
     var signedIn: Bool { account != nil }
+    var isOwner: Bool { account?.uid == CloudConfig.ownerUid }
 
     func start(model: AppModel) {
         self.model = model
@@ -4155,6 +4159,12 @@ extension SettingsView {
                     Button("Sign Out") { cloud.signOut() }
                 }
                 .buttonStyle(CozyButtonStyle(small: true))
+            }
+            if cloud.isOwner {
+                SettingRow("Dashboard", note: "How many people use Calendhr and how actively. Opens in your browser; sign in there too.") {
+                    Button("Open Dashboard") { NSWorkspace.shared.open(CloudConfig.dashboardURL) }
+                        .buttonStyle(CozyButtonStyle(small: true))
+                }
             }
         } else {
             VStack(alignment: .leading, spacing: 10) {
