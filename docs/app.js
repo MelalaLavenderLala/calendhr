@@ -83,13 +83,14 @@ const I = {
   calendar: '<rect x="3" y="4.5" width="14" height="12.5" rx="2"/><path d="M3 8.5h14M7 2.8v3M13 2.8v3"/>',
   updown: '<path d="M10 3v14M7 6l3-3 3 3M7 14l3 3 3-3"/>',
   bell: '<path d="M5.5 13.5V9a4.5 4.5 0 0 1 9 0v4.5l1.2 1.5H4.3z"/><path d="M8.3 17a1.8 1.8 0 0 0 3.4 0"/>',
+  help: '<circle cx="10" cy="10" r="7.5"/><path d="M7.9 7.9a2.2 2.2 0 0 1 4.2.8c0 1.5-2.1 1.9-2.1 3.1"/><circle cx="10" cy="14.2" r=".6" fill="currentColor" stroke="none"/>',
   tray: '<path d="M3 11.5 5 4.5h10l2 7v4a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 15.5z"/><path d="M3 11.5h4l1 2h4l1-2h4"/>',
 };
 const icon = (name, cls) => svg(I[name], cls);
 const EYE = icon('eye'), EYE_OFF = icon('eyeSlash');
 const ICONS = {
   account: icon('person'), general: icon('gear'), calendar: icon('calendar'),
-  resizing: icon('updown'), reminders: icon('bell'), backup: icon('tray'),
+  resizing: icon('updown'), reminders: icon('bell'), backup: icon('tray'), help: icon('help'),
 };
 /// Fills the icons written into the page as <span data-icon="name">.
 function fillStaticIcons() { document.querySelectorAll('[data-icon]').forEach(el => { el.innerHTML = icon(el.dataset.icon); }); }
@@ -476,7 +477,8 @@ function render() {
   renderGutter();
   renderGrid();
   renderSidebar();
-  if (S.popoverId) renderPopover();
+  // With no class picked (a second click on it, say), its details close too.
+  if (S.popoverId) renderPopover(); else $('#popover').hidden = true;
 }
 
 function renderTop() {
@@ -865,6 +867,71 @@ function dialog(title, text, choices, onCancel) {
   });
   root.appendChild(el);
   el.querySelector('[data-i="0"]').focus();
+}
+
+// ---------- Report an Issue ----------
+
+const REPORT_KINDS = [['bug', 'Something isn’t working'], ['idea', 'An idea or request'], ['other', 'Something else']];
+
+/// What goes along with a report when "Include app details" is ticked: nothing personal.
+function reportDetails() {
+  const st = S.settings;
+  return `Web · ${navigator.userAgent} · window ${innerWidth}×${innerHeight} · theme ${st.theme || 'paper'}, ${isDark() ? 'dark' : 'light'}` +
+    ` · ${S.events.length} classes · exact times ${st.exactTimes ? 'on' : 'off'}`;
+}
+
+function openReport() {
+  const sync = window.CalendhrSync, user = sync?.user;
+  const el = document.createElement('div');
+  el.className = 'backdrop';
+  el.innerHTML = `<div class="card dialog report-form" role="dialog" aria-modal="true" aria-labelledby="rp-title">
+    <h3 id="rp-title">Report an Issue</h3>
+    <p>Tell the developer what happened or what you’d like. Every report gets read.</p>
+    <div class="hw-fields">
+      <label for="rp-kind">Type</label>
+      <select id="rp-kind">${REPORT_KINDS.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select>
+    </div>
+    <label class="rp-label" for="rp-text">What happened?</label>
+    <textarea class="boxed" id="rp-text" maxlength="4000" placeholder="What did you do, what happened, and what did you expect instead?"></textarea>
+    <label class="rp-check"><input type="checkbox" id="rp-details" checked>
+      <span>Include app details<span class="soft">Your browser, window size, theme and number of classes. No class names or links.</span></span></label>
+    ${user ? `<label class="rp-check"><input type="checkbox" id="rp-reply">
+      <span>Let the developer reply<span class="soft">Sends your email, ${esc(user.email)}, with the report.</span></span></label>` : ''}
+    <div class="rp-error" id="rp-error" role="alert" hidden></div>
+    <div class="hw-acts"><span class="spacer"></span>
+      <button class="cozy" data-cancel>Cancel</button>
+      <button class="cozy primary" id="rp-send">Send Report</button>
+    </div></div>`;
+  const close = () => { el.remove(); document.removeEventListener('keydown', onKey, true); };
+  const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+  document.addEventListener('keydown', onKey, true);
+  el.addEventListener('pointerdown', ev => { el.dataset.down = ev.target === el ? '1' : ''; });
+  el.addEventListener('click', e => {
+    if ((e.target === el && el.dataset.down) || e.target.closest('[data-cancel]')) close();
+  });
+  $('#overlay-root').appendChild(el);
+  const text = $('#rp-text'), send = $('#rp-send'), err = $('#rp-error');
+  const kind = $('#rp-kind');
+  kind.onchange = () => {
+    text.placeholder = kind.value === 'bug' ? 'What did you do, what happened, and what did you expect instead?'
+      : kind.value === 'idea' ? 'What would you like Calendhr to do?' : 'What would you like to tell the developer?';
+    $('label[for="rp-text"]').textContent = kind.value === 'bug' ? 'What happened?' : kind.value === 'idea' ? 'Your idea' : 'Your message';
+  };
+  text.focus();
+  send.onclick = async () => {
+    if (!text.value.trim()) {
+      err.textContent = 'Write a few words about it first.'; err.hidden = false; text.focus(); return;
+    }
+    send.disabled = true; send.textContent = 'Sending…'; err.hidden = true;
+    try {
+      await sync.sendReport({ kind: kind.value, text: text.value.trim(),
+        details: $('#rp-details').checked ? reportDetails() : '', reply: !!$('#rp-reply')?.checked });
+      close(); toast('Thanks! Your report was sent.', false);
+    } catch (e) {
+      err.textContent = e.message || String(e); err.hidden = false;
+      send.disabled = false; send.textContent = 'Send Report';
+    }
+  };
 }
 
 // ---------- Moving, resizing and creating on the grid ----------
@@ -1279,7 +1346,7 @@ function saveDraft() {
 
 const SECTIONS = [
   ['account', 'Account'], ['general', 'General'], ['calendar', 'Calendar'],
-  ['resizing', 'Moving & resizing'], ['reminders', 'Reminders'], ['backup', 'Your classes'],
+  ['resizing', 'Moving & resizing'], ['reminders', 'Reminders'], ['backup', 'Your classes'], ['help', 'Help'],
 ];
 
 function openSettings(section) {
@@ -1307,6 +1374,8 @@ function openSettings(section) {
     if (Date.now() < (S.jumpingUntil || 0)) return;
     let cur = SECTIONS[0][0];
     for (const [id] of SECTIONS) if ($(`#sec-${id}`).offsetTop - 40 <= pages.scrollTop) cur = id;
+    // Scrolled to the very end: the last section is the one showing, even if it can't reach the top.
+    if (pages.scrollTop + pages.clientHeight >= pages.scrollHeight - 4) cur = SECTIONS[SECTIONS.length - 1][0];
     markTab(cur);
   });
   markTab(section || 'account');
@@ -1453,10 +1522,14 @@ function renderSettings() {
     <section id="sec-backup"><h3>Your classes</h3><div class="group-box">
       ${srow('Backup', 'A copy of all your classes, links and notes. The Mac app opens the same file.', '<span style="display:flex;gap:8px"><button class="cozy small" id="s-export">Export…</button><button class="cozy small" id="s-import">Import…</button></span>')}
       ${srow('Import a calendar', 'Add classes from Google Calendar, Apple Calendar or any .ics file.', '<button class="cozy small" id="s-ics">Import Calendar…</button>')}
+    </div></section>
+    <section id="sec-help"><h3>Help</h3><div class="group-box">
+      ${srow('Report an Issue', 'Something not working right, or an idea to make Calendhr better? It goes straight to the developer.', '<button class="cozy small" id="s-report">Report an Issue…</button>')}
     </div></section>`;
   pages.scrollTop = top;
 
   const on = (id, f) => { const x = $('#' + id); if (x) x.onchange = () => f(x); };
+  $('#s-report').onclick = () => openReport();
   on('s-appearance', x => { setSetting('appearance', x.value); render(); renderSettings(); });
   const acb = $('#s-accent'); if (acb) acb.onclick = () => openWheel(acb, st.accent || getComputedStyle(document.documentElement).getPropertyValue('--accent').trim(),
     hex => { setSetting('accent', hex.toUpperCase()); render(); renderSettings(); });

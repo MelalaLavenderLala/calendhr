@@ -54,6 +54,15 @@
     td, th { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); }
     details { margin-top: 12px; color: var(--ink-soft); }
     summary { cursor: pointer; font-size: 12.5px; }
+    .report { border-top: 1px solid var(--line); padding: 12px 0 4px; }
+    .report.done { opacity: .55; }
+    .rhead { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12.5px; }
+    .kind { font-weight: 600; padding: 1px 8px; border-radius: 99px; background: var(--line); }
+    .kind.bug { background: color-mix(in srgb, var(--bar) 22%, transparent); }
+    .meta { color: var(--ink-soft); }
+    .rhead .acts { margin-left: auto; display: flex; gap: 12px; }
+    .rtext { margin: 6px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .rmeta { margin: 4px 0; font-size: 12px; color: var(--ink-soft); overflow-wrap: anywhere; }
     button.link { background: none; border: 0; padding: 0; color: var(--bar); font: inherit; cursor: pointer; text-decoration: underline; }
   </style>
 </head>

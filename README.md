@@ -76,6 +76,13 @@ It has no names, emails or class details. The rules let only the owner's account
 Your account gets an Open Dashboard button in Settings → Account, on the website and the Mac app.
 Add `?demo` to the address to see the page with made-up numbers.
 
+### Report an Issue
+Settings → Help → Report an Issue (website and Mac app) sends a short note to `reports/` in Firestore:
+the type (problem, idea or other), the message, and, if ticked, app details (browser or macOS version,
+theme, class count; no class names or links). The sender's email goes along only when they tick
+"Let the developer reply". Anyone can send one; only the owner's account can read them, mark them done
+or delete them. They show up under Reports on the dashboard.
+
 ## Build
 - `Build Calendhr.command` builds, installs in Applications and reopens the app. Needs Apple's command
   line tools (`xcode-select --install`).

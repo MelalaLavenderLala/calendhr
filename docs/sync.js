@@ -9,6 +9,7 @@ const state = {
   user: null, error: '', syncing: false, statusText: '',
   push() {},
   async signIn() {}, async signUp() {}, async signOut() {}, async resetPassword() {},
+  async sendReport() { throw new Error('Couldn’t reach the report server. Check your internet and try again.'); },
 };
 window.CalendhrSync = state;
 
@@ -76,6 +77,22 @@ async function start() {
     } catch {}
   };
   setInterval(recordActivity, 60 * 60 * 1000);
+
+  // Report an Issue: one note in reports/, which only the owner's account can read. It works signed
+  // in or not. The email goes along only when the person ticks "let the developer reply".
+  state.sendReport = async ({ kind, text, details, reply }) => {
+    const u = state.user;
+    try {
+      await fs.addDoc(fs.collection(db, 'reports'), {
+        kind, text: String(text).slice(0, 4000), details: String(details || '').slice(0, 600),
+        platform: 'web', created: Date.now(), done: false,
+        uid: u ? u.uid : '', email: u && reply ? (u.email || '') : '',
+      });
+    } catch (e) {
+      throw new Error(e?.code === 'permission-denied' ? 'Reports can’t be sent right now. Please try again later.'
+        : 'Couldn’t send the report. Check your internet and try again.');
+    }
+  };
 
   // Sends the latest copy (classes and settings) shortly after the last change.
   state.push = () => { clearTimeout(pushTimer); pushTimer = setTimeout(() => write(app.getFile()), 400); };

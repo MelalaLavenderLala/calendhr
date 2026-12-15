@@ -3,6 +3,8 @@ rules_version = '2';
 // Each account also keeps a small activity note at activity/{its own id}: when it was last used,
 // on the web or the Mac, how many classes it has and its theme. No names, emails or class details.
 // Only the owner's account can read everyone's activity notes, for the dashboard.
+// Anyone can send a report (Report an Issue) to reports/. Only the owner's account can read them,
+// mark them done or delete them. A report carries an email only if its sender's own account sent it.
 service cloud.firestore {
   match /databases/{database}/documents {
     function isOwner() {
@@ -26,6 +28,19 @@ service cloud.firestore {
         && request.resource.data.days is list && request.resource.data.days.size() <= 60
         && request.resource.data.classes is int
         && request.resource.data.theme is string && request.resource.data.theme.size() < 24;
+    }
+    match /reports/{id} {
+      allow read, delete: if isOwner();
+      allow update: if isOwner() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['done']);
+      allow create: if request.resource.data.keys().hasOnly(['kind', 'text', 'details', 'platform', 'created', 'done', 'uid', 'email'])
+        && request.resource.data.kind in ['bug', 'idea', 'other']
+        && request.resource.data.text is string && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 4000
+        && request.resource.data.details is string && request.resource.data.details.size() <= 600
+        && request.resource.data.platform in ['web', 'mac']
+        && request.resource.data.created is int && request.resource.data.done == false
+        && (request.resource.data.uid == '' || (request.auth != null && request.resource.data.uid == request.auth.uid))
+        && (request.resource.data.email == '' || (request.auth != null && request.resource.data.uid == request.auth.uid
+            && request.resource.data.email == request.auth.token.email));
     }
   }
 }

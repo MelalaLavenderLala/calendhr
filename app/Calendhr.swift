@@ -683,6 +683,8 @@ final class AppModel: ObservableObject {
     @Published var popoverID: String?
     /// When a class's details last closed by a click outside them, so that click doesn't also start a new class.
     var popoverClosedAt = Date.distantPast
+    /// Which class's details closed last, so a click on that same class leaves them closed.
+    var popoverClosedID: String?
     @Published var toast: Toast?
     @Published var scrollRequest = ScrollRequest(hour: 14)
     @Published var hourHeight: CGFloat = defaultHourHeight {
@@ -1687,7 +1689,12 @@ struct WeekView: View {
                 if !p.continuation && o.end <= 1440 { resizeHandle(o) }
             }
             .contentShape(RoundedRectangle(cornerRadius: Theme.r(6), style: .continuous))
-            .onTapGesture { model.popoverID = selected ? nil : p.id }
+            .onTapGesture {
+                // A second click on a class closes its details. The popover closes itself on that
+                // click just before the tap arrives, so a tap right after it closed counts as closing.
+                let justClosed = model.popoverClosedID == p.id && Date().timeIntervalSince(model.popoverClosedAt) < 0.6
+                model.popoverID = selected || justClosed ? nil : p.id
+            }
             .accessibilityAction { model.popoverID = p.id }
             .gesture(moveGesture(o, days: days, colW: colW), including: p.continuation ? .subviews : .all)
             .popover(isPresented: popoverBinding(p.id), arrowEdge: .trailing) {
@@ -1708,7 +1715,7 @@ struct WeekView: View {
 
     private func popoverBinding(_ id: String) -> Binding<Bool> {
         Binding(get: { model.popoverID == id && drag == nil && pending == nil },
-                set: { if !$0 && model.popoverID == id { model.popoverClosedAt = Date(); model.popoverID = nil } })
+                set: { if !$0 && model.popoverID == id { model.popoverClosedAt = Date(); model.popoverClosedID = id; model.popoverID = nil } })
     }
 
     private func resizeEnd(_ o: Occurrence, _ t: CGSize) -> Int {
@@ -3047,6 +3054,123 @@ struct HomeworkForm: View {
     }
 }
 
+/// Settings → Help → Report an Issue: a short form that sends a report to the developer.
+struct ReportIssueForm: View {
+    @EnvironmentObject var model: AppModel
+    @ObservedObject private var cloud = CloudSync.shared
+    let close: () -> Void
+    @State private var kind = "bug"
+    @State private var text = ""
+    @State private var includeDetails = true
+    @State private var reply = false
+    @State private var sending = false
+    @State private var problem: String?
+    @State private var sent = false
+    @FocusState private var textFocused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if sent {
+                Label("Thanks! Your report was sent.", systemImage: "checkmark.circle.fill")
+                    .font(Theme.display(16, .semibold)).foregroundStyle(Theme.ink)
+                Text("The developer reads every report.").font(Theme.body(12.5)).foregroundStyle(Theme.inkSoft)
+                HStack { Spacer(); Button("Done", action: close).buttonStyle(CozyButtonStyle(kind: .primary)).keyboardShortcut(.defaultAction) }
+            } else {
+                Text("Report an Issue").font(Theme.display(17, .semibold)).foregroundStyle(Theme.ink)
+                Text("Tell the developer what happened or what you'd like. Every report gets read.")
+                    .font(Theme.body(12.5)).foregroundStyle(Theme.inkSoft).fixedSize(horizontal: false, vertical: true)
+                Grid(alignment: .leading, horizontalSpacing: 12) {
+                    GridRow {
+                        Text("Type").foregroundStyle(Theme.inkSoft)
+                        Picker("Type", selection: $kind) {
+                            Text("Something isn't working").tag("bug")
+                            Text("An idea or request").tag("idea")
+                            Text("Something else").tag("other")
+                        }
+                        .labelsHidden()
+                    }
+                }
+                .font(Theme.body(13))
+                Text(kind == "bug" ? "What happened?" : kind == "idea" ? "Your idea" : "Your message")
+                    .font(Theme.body(13)).foregroundStyle(Theme.inkSoft)
+                ZStack(alignment: .topLeading) {
+                    TextEditor(text: $text)
+                        .font(Theme.body(13))
+                        .scrollContentBackground(.hidden)
+                        .focused($textFocused)
+                        .padding(4)
+                    if text.isEmpty {
+                        Text(kind == "bug" ? "What did you do, what happened, and what did you expect instead?"
+                             : kind == "idea" ? "What would you like Calendhr to do?" : "What would you like to tell the developer?")
+                            .font(Theme.body(13)).foregroundStyle(Theme.inkFaint)
+                            .padding(.horizontal, 9).padding(.vertical, 4)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .frame(height: 120)
+                .background(Theme.paper, in: RoundedRectangle(cornerRadius: Theme.r(7), style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: Theme.r(7), style: .continuous).strokeBorder(Theme.line))
+                Toggle(isOn: $includeDetails) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Include app details").font(Theme.body(13)).foregroundStyle(Theme.ink)
+                        Text("Your macOS version, theme and number of classes. No class names or links.")
+                            .font(Theme.body(11.5)).foregroundStyle(Theme.inkSoft)
+                    }
+                }
+                .toggleStyle(.checkbox)
+                if let email = cloud.email {
+                    Toggle(isOn: $reply) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Let the developer reply").font(Theme.body(13)).foregroundStyle(Theme.ink)
+                            Text("Sends your email, \(email), with the report.").font(Theme.body(11.5)).foregroundStyle(Theme.inkSoft)
+                        }
+                    }
+                    .toggleStyle(.checkbox)
+                }
+                if let problem {
+                    Text(problem).font(Theme.body(12.5)).foregroundStyle(Color(red: 0.82, green: 0.27, blue: 0.23))
+                }
+                HStack {
+                    Spacer()
+                    Button("Cancel", action: close).buttonStyle(CozyButtonStyle()).keyboardShortcut(.cancelAction)
+                    Button(sending ? "Sending…" : "Send Report", action: submit)
+                        .buttonStyle(CozyButtonStyle(kind: .primary))
+                        .disabled(sending || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }
+        .padding(18)
+        .frame(width: 400)
+        .tint(Theme.accent)
+        .presentationBackground(Theme.paper)
+        .onAppear { textFocused = true }
+    }
+
+    /// What goes along with "Include app details": nothing personal.
+    private var details: String {
+        let d = UserDefaults.standard
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+        return "Mac · Calendhr \(version) · \(ProcessInfo.processInfo.operatingSystemVersionString)"
+            + " · theme \(d.string(forKey: "theme") ?? "paper"), \(d.string(forKey: "appearance") ?? "light")"
+            + " · \(model.events.count) classes · exact times \(model.exactTimes ? "on" : "off")"
+    }
+
+    private func submit() {
+        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !body.isEmpty, !sending else { return }
+        sending = true; problem = nil
+        Task {
+            do {
+                try await cloud.sendReport(kind: kind, text: body, details: includeDetails ? details : "", reply: reply)
+                withAnimation(.snappy) { sent = true }
+            } catch {
+                problem = error.localizedDescription
+            }
+            sending = false
+        }
+    }
+}
+
 /// In a class's details: what's still due for it, and a quick way to add more.
 struct ClassHomework: View {
     let occ: Occurrence
@@ -3811,6 +3935,35 @@ final class CloudSync: ObservableObject {
         } catch {}
     }
 
+    // MARK: Report an Issue
+
+    /// Sends a report to reports/, which only the owner's account can read. It works signed in or not;
+    /// the email goes along only when `reply` is on.
+    func sendReport(kind: String, text: String, details: String, reply: Bool) async throws {
+        guard !CloudConfig.apiKey.isEmpty else { throw CloudError(message: "Reports can't be sent from this copy of Calendhr.") }
+        let url = URL(string: "https://firestore.googleapis.com/v1/projects/\(CloudConfig.projectId)/databases/(default)/documents/reports")!
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        var uid = "", email = ""
+        if let account, let token = try? await freshToken() {
+            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            uid = account.uid
+            if reply { email = account.email }
+        }
+        func str(_ v: String) -> [String: Any] { ["stringValue": v] }
+        let body: [String: Any] = ["fields": [
+            "kind": str(kind), "text": str(String(text.prefix(4000))), "details": str(String(details.prefix(600))),
+            "platform": str("mac"), "created": ["integerValue": String(Int64(Date().timeIntervalSince1970 * 1000))],
+            "done": ["booleanValue": false], "uid": str(uid), "email": str(email),
+        ]]
+        req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let (_, resp) = try await send(req)
+        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        if code == 403 { throw CloudError(message: "Reports can't be sent right now. Please try again later.") }
+        guard (200..<300).contains(code) else { throw CloudError(message: "Couldn't send the report (\(code)). Please try again.") }
+    }
+
     // MARK: Network
 
     private struct Remote { let raw: String; let events: [ClassEvent]; let homework: [Homework]?; let settings: SyncedSettings?; let updated: Date }
@@ -3914,7 +4067,7 @@ final class CloudSync: ObservableObject {
 // One page you can scroll straight through; the tabs on the left jump to the top of a section.
 
 enum SettingsSection: String, CaseIterable, Identifiable {
-    case account, general, calendar, resizing, reminders, backup
+    case account, general, calendar, resizing, reminders, backup, help
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -3924,6 +4077,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .resizing: "Moving & resizing"
         case .reminders: "Reminders"
         case .backup: "Your classes"
+        case .help: "Help"
         }
     }
     var icon: String {
@@ -3934,6 +4088,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .resizing: "arrow.up.and.down.square"
         case .reminders: "bell"
         case .backup: "tray.full"
+        case .help: "questionmark.circle"
         }
     }
 }
@@ -3962,6 +4117,7 @@ struct SettingsView: View {
     @State private var scrolledTo: SettingsSection?
     @State private var jumping = false
     @State private var hoverTab: SettingsSection?
+    @State private var reporting = false
 
     var body: some View {
         HStack(spacing: 0) {
@@ -3990,6 +4146,9 @@ struct SettingsView: View {
         }
         .onChange(of: weekStartsMonday) { _, _ in model.realignWeek() }
         .onChange(of: reminderMinutes) { _, _ in model.scheduleReminders() }
+        .sheet(isPresented: $reporting) {
+            ReportIssueForm(close: { reporting = false }).environmentObject(model).appearance()
+        }
     }
 
     private var tabs: some View {
@@ -4166,6 +4325,11 @@ struct SettingsView: View {
             RowDivider()
             SettingRow("Data folder") {
                 Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([model.fileURL]) }
+                    .buttonStyle(CozyButtonStyle(small: true))
+            }
+        case .help:
+            SettingRow("Report an Issue", note: "Something not working right, or an idea to make Calendhr better? It goes straight to the developer.") {
+                Button("Report an Issue…") { reporting = true }
                     .buttonStyle(CozyButtonStyle(small: true))
             }
         }

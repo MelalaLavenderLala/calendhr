@@ -502,6 +502,16 @@ textarea.boxed { width: 100%; min-height: 72px; resize: vertical; }
 .hw-acts { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
 .hw-acts .spacer { flex: 1; }
 .hw-acts .hover-btn { padding: 5px 7px; }
+.report-form { width: 420px; gap: 10px; }
+.report-form p { margin: 0 0 4px; }
+.report-form select { font: inherit; font-size: 13px; color: var(--ink); background: var(--paper);
+  border: 1px solid var(--line); border-radius: calc(7px * var(--rs)); padding: 6px 9px; }
+.report-form textarea { min-height: 120px; font-size: 13px; }
+.rp-label { font-size: 13px; color: var(--ink-soft); margin-top: 4px; }
+.rp-check { display: flex; gap: 9px; align-items: flex-start; font-size: 13px; cursor: pointer; }
+.rp-check input { margin: 3px 0 0; accent-color: var(--accent); }
+.rp-check .soft { display: block; font-size: 11.5px; color: var(--ink-soft); }
+.rp-error { font-size: 12.5px; color: #d0453a; }
 .pop-hw { margin-top: 16px; }
 .pop-hw .section-label { margin-bottom: 4px; }
 .hw-add-line { display: flex; align-items: center; gap: 8px; padding: 4px 0; color: var(--ink-faint); }

@@ -1,6 +1,7 @@
 // The owner's dashboard: how many people use Calendhr and how actively. It reads the small activity
 // notes each signed-in copy keeps (dates, a class count and the theme; no names, emails or class
 // details). The Firestore rules let only the owner's account read them all.
+// It also lists what people sent with Report an Issue.
 // Add ?demo to the address to see the page with made-up numbers.
 const cfg = window.CALENDHR_FIREBASE || {};
 const SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
@@ -13,7 +14,7 @@ const isoDay = t => new Date(t).toISOString().slice(0, 10);
 function message(html) { updated.textContent = ''; out.innerHTML = `<div class="msg">${html}</div>`; }
 
 async function load() {
-  if (new URLSearchParams(location.search).has('demo')) return render(demoData(), true);
+  if (new URLSearchParams(location.search).has('demo')) { render(demoData(), true); return showReports(demoReports(), null); }
   if (!cfg.apiKey) return message('Sign-in isn’t set up for this site.');
   const [{ initializeApp }, auth, fs] = await Promise.all([
     import(SDK + 'firebase-app.js'), import(SDK + 'firebase-auth.js'), import(SDK + 'firebase-firestore.js'),
@@ -26,6 +27,17 @@ async function load() {
     try {
       const snap = await fs.getDocs(fs.collection(db, 'activity'));
       render(snap.docs.map(d => d.data()), false);
+      try {
+        const rs = await fs.getDocs(fs.collection(db, 'reports'));
+        showReports(rs.docs.map(d => ({ id: d.id, ...d.data() })), {
+          done: (id, v) => fs.updateDoc(fs.doc(db, 'reports', id), { done: v }),
+          remove: id => fs.deleteDoc(fs.doc(db, 'reports', id)),
+        });
+      } catch (e) {
+        showReports(null, null, (e && e.code) === 'permission-denied'
+          ? 'Reports aren’t turned on yet: the database rules need the reports part published.'
+          : 'Couldn’t load the reports: ' + esc(e.message || e));
+      }
     } catch (e) {
       if ((e && e.code) === 'permission-denied') {
         message('Only the owner’s account can see this dashboard. You’re signed in with a different one. ' +
@@ -99,9 +111,49 @@ function render(rows, demo) {
         ${bars(themeRows, Math.max(1, ...themeRows.map(t => t[1])))}
       </section>
     </div>
+    <section class="card" id="reports"><h2>Reports</h2><p class="note">Loading…</p></section>
     <p class="note" style="margin-top:20px">Only people signed in to an account are counted. Someone using
       Calendhr without signing in isn’t. An account shows up after it opens Calendhr once with this version.</p>`;
   drawChart(document.getElementById('chart'), daily);
+}
+
+// What people sent with Report an Issue: open ones first, newest first.
+const KIND = { bug: 'Problem', idea: 'Idea', other: 'Other' };
+function showReports(list, act, problem) {
+  const el = document.getElementById('reports'); if (!el) return;
+  if (!list) { el.innerHTML = `<h2>Reports</h2><p class="note">${problem}</p>`; return; }
+  list.sort((a, b) => (a.done - b.done) || (b.created - a.created));
+  const open = list.filter(r => !r.done).length;
+  const when = t => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  el.innerHTML = `<h2>Reports</h2>
+    <p class="note">${list.length ? `${open} open, ${list.length - open} done.` : 'Nothing yet.'} Sent from Settings → Help → Report an Issue.</p>
+    ${list.map(r => `<article class="report ${r.done ? 'done' : ''}" data-id="${esc(r.id)}">
+      <div class="rhead"><span class="kind ${esc(r.kind)}">${esc(KIND[r.kind] || 'Other')}</span>
+        <span class="meta">${esc(when(r.created))} · ${r.platform === 'mac' ? 'Mac app' : 'Website'}${r.uid ? ' · signed in' : ''}</span>
+        <span class="acts">${act ? `<button class="link" data-done>${r.done ? 'Reopen' : 'Mark done'}</button>
+          <button class="link" data-del>Delete</button>` : ''}</span></div>
+      <p class="rtext">${esc(r.text)}</p>
+      ${r.email ? `<p class="rmeta">Reply to <a href="mailto:${esc(r.email)}?subject=${encodeURIComponent('Your Calendhr report')}">${esc(r.email)}</a></p>` : ''}
+      ${r.details ? `<p class="rmeta">${esc(r.details)}</p>` : ''}
+    </article>`).join('')}`;
+  if (!act) return;
+  el.querySelectorAll('.report').forEach(a => {
+    const r = list.find(x => x.id === a.dataset.id);
+    a.querySelector('[data-done]').onclick = async () => { await act.done(r.id, !r.done); r.done = !r.done; showReports(list, act); };
+    a.querySelector('[data-del]').onclick = async () => {
+      if (!confirm('Delete this report? It can’t be brought back.')) return;
+      await act.remove(r.id); list.splice(list.indexOf(r), 1); showReports(list, act);
+    };
+  });
+}
+
+function demoReports() {
+  const now = Date.now();
+  return [
+    { id: 'a', kind: 'bug', text: 'When I click a class twice the details box stays open.', platform: 'web', created: now - 3 * 3600000, done: false, uid: 'x', email: 'student@example.com', details: 'Web · Safari · window 1280×800 · theme paper, light · 6 classes' },
+    { id: 'b', kind: 'idea', text: 'Could homework show on the menu bar too?', platform: 'mac', created: now - 2 * DAY, done: false, uid: '', email: '', details: '' },
+    { id: 'c', kind: 'other', text: 'Love the typewriter theme!', platform: 'web', created: now - 5 * DAY, done: true, uid: 'y', email: '', details: '' },
+  ];
 }
 
 function fmtDay(d) {
