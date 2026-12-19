@@ -112,7 +112,7 @@ struct ThemeSpec {
     let id: String
     let name: String
     let look: Look
-    /// Font family for headings (nil = the system serif, New York) and for everything else (nil = San Francisco).
+    /// Font family for headings (nil = the Mac's rounded system face, SF Rounded) and for everything else (nil = San Francisco).
     let display: String?
     let body: String?
     /// Corners are multiplied by this: 0 is square, 1 is the usual soft rounding.
@@ -124,8 +124,8 @@ struct ThemeSpec {
 enum Theme {
     static let themes: [ThemeSpec] = [
         ThemeSpec(id: "paper", name: "Paper", look: .paper, display: nil, body: nil, corners: 1,
-                  light: [0xFBF8F3, 0xF3EEE6, 0xF9F2E7, 0xEAE3D8, 0x3A332D, 0x887E75, 0xB8AEA3, 0xBF6449, 0xF3B7A0],
-                  dark: [0x201D1A, 0x1A1816, 0x25211D, 0x2F2A25, 0xEAE2D7, 0x9E948A, 0x675F57, 0xD9876B, 0xA9492F]),
+                  light: [0xF8FAFB, 0xEEF2F4, 0xEDF6F2, 0xDFE5E9, 0x1C2428, 0x64707A, 0xA3AEB6, 0x23866A, 0xA6DCCB],
+                  dark: [0x14181B, 0x101315, 0x17221F, 0x242B30, 0xE5EAEC, 0x8E99A1, 0x56616A, 0x4FC09A, 0x1C6A53]),
         ThemeSpec(id: "notebook", name: "Notebook", look: .notebook, display: "Noteworthy", body: "Avenir Next", corners: 0.5,
                   light: [0xFDFBF5, 0xF6F2E6, 0xF8F3E6, 0xE4E0D2, 0x26314A, 0x6E7690, 0xA9AEBE, 0x3C6DB4, 0xBCD1F0],
                   dark: [0x1E2622, 0x19201C, 0x232C27, 0x2E3832, 0xE9EEE6, 0x9DA89F, 0x5F6B63, 0x8FB8E8, 0x2F5C94]),
@@ -190,7 +190,7 @@ enum Theme {
     static var look: ThemeSpec.Look { current.look }
 
     private static func has(_ family: String) -> Bool { NSFont(name: family, size: 12) != nil || NSFontManager.shared.availableMembers(ofFontFamily: family) != nil }
-    /// Headings: the theme's display face, or New York.
+    /// Headings: the theme's display face, or SF Rounded.
     static func display(_ size: CGFloat, _ weight: Font.Weight = .semibold) -> Font {
         let t = current
         if let f = t.display, has(f) {
@@ -198,7 +198,7 @@ enum Theme {
             let w: Font.Weight = t.look == .studio ? .heavy : t.look == .typewriter ? .medium : weight
             return .custom(f, size: size * (t.look == .notebook ? 1.08 : 1)).weight(w)
         }
-        return .system(size: size, weight: weight, design: .serif)
+        return .system(size: size, weight: weight, design: .rounded)
     }
     /// Everything else: the theme's text face, or San Francisco.
     static func body(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
@@ -4468,7 +4468,7 @@ struct ThemePicker: View {
         if let f = t.display, NSFontManager.shared.availableMembers(ofFontFamily: f) != nil {
             return .custom(f, size: 17).weight(t.look == .studio ? .heavy : .semibold)
         }
-        return .system(size: 17, weight: .semibold, design: .serif)
+        return .system(size: 17, weight: .semibold, design: .rounded)
     }
 
     var body: some View {

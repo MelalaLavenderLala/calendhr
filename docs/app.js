@@ -123,11 +123,6 @@ const spelled = n => ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven
 
 // ---------- Colors ----------
 
-function hex(h) { const n = parseInt(h.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; }
-function mix(a, b, f) {  // f = how much of b
-  const x = hex(a), y = hex(b);
-  return '#' + x.map((v, i) => Math.round(v * (1 - f) + y[i] * f).toString(16).padStart(2, '0')).join('');
-}
 const pIndex = i => ((i % PALETTE.length) + PALETTE.length) % PALETTE.length;
 // A class color is a palette slot (0–7) or, from the color wheel, any color: stored in the same number
 // as CUSTOM + 0xRRGGBB, so the saved file and sync stay the same shape.
@@ -135,53 +130,12 @@ const CUSTOM = 0x1000000;
 const isCustom = i => i >= CUSTOM && i < CUSTOM * 2;
 const customIndex = hex => CUSTOM + parseInt(hex.slice(1), 16);
 const colorOf = i => isCustom(i) ? '#' + (i - CUSTOM).toString(16).padStart(6, '0').toUpperCase() : PALETTE[pIndex(i)][1];
-const HEX = /^#[0-9A-F]{6}$/i;
 function isDark() {
   const a = S.settings.appearance;
   return a === 'dark' || (a === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
 }
-// Themes are whole looks: fonts, corners, buttons and a few touches of their own (ruled notebook
-// paper, typewriter labels…), each in a light and a dark version. Colors: page, sidebar, today, lines,
-// ink (three strengths), accent, accent on ink. Same as the Mac app. The fonts come with every Mac;
-// other computers fall back to the nearest thing they have.
-const SYS_SERIF = '"New York", ui-serif, "Iowan Old Style", Georgia, serif';
-const SYS_SANS = '-apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", Roboto, sans-serif';
-const AVENIR = '"Avenir Next", Avenir, "Segoe UI", "Nunito", system-ui, sans-serif';
-const THEMES = {
-  paper:      { name: 'Paper', display: SYS_SERIF, body: SYS_SANS, corners: 1,
-                light: ['#FBF8F3', '#F3EEE6', '#F9F2E7', '#EAE3D8', '#3A332D', '#887E75', '#B8AEA3', '#BF6449', '#F3B7A0'],
-                dark:  ['#201D1A', '#1A1816', '#25211D', '#2F2A25', '#EAE2D7', '#9E948A', '#675F57', '#D9876B', '#A9492F'] },
-  notebook:   { name: 'Notebook', display: 'Noteworthy, "Bradley Hand", "Segoe Print", "Comic Sans MS", cursive', body: AVENIR, corners: .5,
-                light: ['#FDFBF5', '#F6F2E6', '#F8F3E6', '#E4E0D2', '#26314A', '#6E7690', '#A9AEBE', '#3C6DB4', '#BCD1F0'],
-                dark:  ['#1E2622', '#19201C', '#232C27', '#2E3832', '#E9EEE6', '#9DA89F', '#5F6B63', '#8FB8E8', '#2F5C94'] },
-  typewriter: { name: 'Typewriter', display: '"American Typewriter", "Courier Prime", "Courier New", monospace', body: '"American Typewriter", "Courier Prime", "Courier New", monospace', corners: 0,
-                light: ['#F3F0E8', '#E9E5DA', '#EEEADF', '#D8D2C4', '#1F1D1A', '#6D675E', '#A8A196', '#C2392C', '#F2B3AB'],
-                dark:  ['#171615', '#121110', '#1D1B19', '#2C2925', '#ECE6DA', '#9A9387', '#625C53', '#E8685B', '#8E2A20'] },
-  studio:     { name: 'Studio', display: AVENIR, body: AVENIR, corners: 1.7,
-                light: ['#F7F7FA', '#EEEEF4', '#F1F0F8', '#E2E1EA', '#22212C', '#74727F', '#AEACB8', '#6E5BD0', '#CEC6F2'],
-                dark:  ['#16151C', '#121117', '#1C1B24', '#282633', '#E9E8F0', '#9897A6', '#5D5B6A', '#A596F0', '#4E3EAE'] },
-  library:    { name: 'Library', display: 'Baskerville, "Libre Baskerville", "Baskerville Old Face", Georgia, serif', body: '"Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif', corners: .4,
-                light: ['#F7F1E6', '#EDE4D3', '#F2EADB', '#E2D6C1', '#36291F', '#85735F', '#B9A891', '#9C3D33', '#E7B3A9'],
-                dark:  ['#1F1914', '#1A1511', '#261F18', '#33291F', '#EDE1CF', '#A59580', '#6B5D4C', '#D07A6C', '#8A3028'] },
-};
 const curTheme = () => THEMES[S.settings.theme] || THEMES.paper;
 const THEME_VARS = ['--paper', '--sidebar', '--today', '--line', '--ink', '--ink-soft', '--ink-faint', '--accent', '--accent-on-ink'];
-// The theme color from the wheel tints the whole theme: page, sidebar, lines, text and buttons, each a
-// soft mix of your color into the right light or dark base. The theme's fonts and shapes stay. Same as the Mac app.
-// Dark or white text, whichever reads better on a filled color (WCAG contrast).
-function onColor(hex) {
-  const m = /^#?([0-9a-f]{6})$/i.exec(hex || ''); if (!m) return '#fff';
-  const n = parseInt(m[1], 16), lin = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
-  const L = 0.2126 * lin(n >> 16) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255);
-  return 1.05 / (L + 0.05) >= (L + 0.05) / 0.0625 ? '#fff' : '#1d1a17';
-}
-function tintedColors(c, dark) {
-  return dark
-    ? [mix(c, '#161616', 0.9), mix(c, '#111111', 0.9), mix(c, '#1C1C1C', 0.86), mix(c, '#262626', 0.84),
-       mix(c, '#F0F0F0', 0.88), mix(c, '#999999', 0.84), mix(c, '#5A5A5A', 0.84), mix(c, '#FFFFFF', 0.2), mix(c, '#000000', 0.35)]
-    : [mix(c, '#FFFFFF', 0.94), mix(c, '#FFFFFF', 0.87), mix(c, '#FFFFFF', 0.9), mix(c, '#DDDDDD', 0.8),
-       mix(c, '#1A1A1A', 0.82), mix(c, '#777777', 0.8), mix(c, '#B0B0B0', 0.8), c, mix(c, '#FFFFFF', 0.6)];
-}
 const themeColors = () => {
   const acc = HEX.test(S.settings.accent || '') ? S.settings.accent : null;
   return acc ? tintedColors(acc, isDark()) : curTheme()[isDark() ? 'dark' : 'light'];
@@ -1409,7 +1363,7 @@ function hexToHsv(hex) {
 /// slider for how light. `onPick(hex)` runs when you let go, so one drag is one change (and one undo).
 function openWheel(anchor, startHex, onPick) {
   $('#wheel-pop')?.remove();
-  let [h, sat, v] = hexToHsv(HEX.test(startHex) ? startHex : '#BF6449');
+  let [h, sat, v] = hexToHsv(HEX.test(startHex) ? startHex : '#23866A');
   const pop = document.createElement('div');
   pop.id = 'wheel-pop'; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', 'Pick a color');
   pop.innerHTML = `<div class="wheel"><div class="shade"></div><div class="knob"></div></div>

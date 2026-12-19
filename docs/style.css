@@ -1,32 +1,33 @@
-/* Calendhr on the web. Same paper-and-ink look as the Mac app: warm cream, brown ink, muted class colors. */
+/* Calendhr on the web. Same looks as the Mac app; theme.js sets the colors and fonts below for the theme you pick.
+   These are Paper's, the first look: cool white paper, slate ink, a fresh green, rounded headings. */
 
 :root {
-  --paper: #FBF8F3;
-  --sidebar: #F3EEE6;
-  --today: #F9F2E7;
-  --line: #EAE3D8;
-  --ink: #3A332D;
-  --ink-soft: #887E75;
-  --ink-faint: #B8AEA3;
-  --accent: #BF6449;
-  --accent-on-ink: #F3B7A0;
+  --paper: #F8FAFB;
+  --sidebar: #EEF2F4;
+  --today: #EDF6F2;
+  --line: #DFE5E9;
+  --ink: #1C2428;
+  --ink-soft: #64707A;
+  --ink-faint: #A3AEB6;
+  --accent: #23866A;
+  --accent-on-ink: #A6DCCB;
   --hour: 56px;
   --rs: 1;
   --gutter: 64px;
-  --serif: "New York", ui-serif, "Iowan Old Style", Georgia, serif;
+  --serif: ui-rounded, "SF Pro Rounded", Nunito, system-ui, sans-serif;
   --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", Roboto, sans-serif;
   color-scheme: light;
 }
 :root[data-theme="dark"] {
-  --paper: #201D1A;
-  --sidebar: #1A1816;
-  --today: #25211D;
-  --line: #2F2A25;
-  --ink: #EAE2D7;
-  --ink-soft: #9E948A;
-  --ink-faint: #675F57;
-  --accent: #D9876B;
-  --accent-on-ink: #A9492F;
+  --paper: #14181B;
+  --sidebar: #101315;
+  --today: #17221F;
+  --line: #242B30;
+  --ink: #E5EAEC;
+  --ink-soft: #8E99A1;
+  --ink-faint: #56616A;
+  --accent: #4FC09A;
+  --accent-on-ink: #1C6A53;
   color-scheme: dark;
 }
 

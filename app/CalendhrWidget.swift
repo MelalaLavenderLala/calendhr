@@ -147,11 +147,12 @@ private extension Color {
 }
 
 private enum WTheme {
-    static let paper = Color(light: 0xFBF8F3, dark: 0x201D1A)
-    static let ink = Color(light: 0x3A332D, dark: 0xEAE2D7)
-    static let inkSoft = Color(light: 0x887E75, dark: 0x9E948A)
-    static let accent = Color(light: 0xBF6449, dark: 0xD9876B)
-    static let line = Color(light: 0xEAE3D8, dark: 0x2F2A25)
+    // Paper's colors, the app's first look.
+    static let paper = Color(light: 0xF8FAFB, dark: 0x14181B)
+    static let ink = Color(light: 0x1C2428, dark: 0xE5EAEC)
+    static let inkSoft = Color(light: 0x64707A, dark: 0x8E99A1)
+    static let accent = Color(light: 0x23866A, dark: 0x4FC09A)
+    static let line = Color(light: 0xDFE5E9, dark: 0x242B30)
     static let palette: [UInt32] = [0xC9805F, 0xCB9D45, 0x7C9E78, 0x939B5A, 0x6B90B1, 0x9A7BA4, 0xC98894, 0x8D8984]
     static func color(_ i: Int?) -> Color {
         guard let i else { return inkSoft }
@@ -188,7 +189,7 @@ struct NextClassBlock: View {
             RoundedRectangle(cornerRadius: 1.5).fill(WTheme.color(c.colorIndex)).frame(width: 3)
             VStack(alignment: .leading, spacing: 3) {
                 Text(c.name)
-                    .font(.system(size: big ? 17 : 15, weight: .semibold, design: .serif))
+                    .font(.system(size: big ? 17 : 15, weight: .semibold, design: .rounded))
                     .foregroundStyle(WTheme.ink)
                     .lineLimit(2)
                 Group {

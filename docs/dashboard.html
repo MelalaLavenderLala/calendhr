@@ -6,18 +6,24 @@
   <title>Calendhr dashboard</title>
   <meta name="robots" content="noindex">
   <link rel="icon" href="icon.png">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;600;700;800&display=swap">
   <style>
+    /* The look you picked in Calendhr (theme, appearance, theme color): dashboard.js sets these from
+       your saved settings, with theme.js, the same file the app uses. These are Paper's, the first look. */
     :root {
-      --paper: #FBF8F3; --card: #F5F0E8; --line: #EAE3D8; --ink: #3A332D; --ink-soft: #887E75; --ink-faint: #B8AEA3;
-      --bar: #BF6449; --bar-hover: #9E4B33;
-      --serif: "New York", ui-serif, "Iowan Old Style", Georgia, serif;
+      --paper: #F8FAFB; --card: #EEF2F4; --line: #DFE5E9; --ink: #1C2428; --ink-soft: #64707A; --ink-faint: #A3AEB6;
+      --bar: #23866A; --bar-hover: #1B6B54; --on-bar: #fff; --rs: 1;
+      --serif: ui-rounded, "SF Pro Rounded", Nunito, system-ui, sans-serif;
       --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", Roboto, sans-serif;
-      color-scheme: light dark;
+      color-scheme: light;
     }
-    @media (prefers-color-scheme: dark) {
-      :root { --paper: #201D1A; --card: #282420; --line: #35302A; --ink: #EAE2D7; --ink-soft: #9E948A; --ink-faint: #675F57;
-              --bar: #D9876B; --bar-hover: #EBA68E; }
-    }
+    :root[data-theme="dark"] { color-scheme: dark; }
+    /* A few of each theme's own touches, like the app. */
+    [data-look="typewriter"] h1, [data-look="typewriter"] h2 { font-weight: 500; }
+    [data-look="typewriter"] .tile, [data-look="typewriter"] section.card { box-shadow: 3px 3px 0 var(--ink); }
+    [data-look="studio"] h1, [data-look="studio"] h2 { font-weight: 800; }
+    [data-look="notebook"] h1, [data-look="notebook"] h2 { color: var(--bar); }
+    [data-look="library"] h2 { font-style: italic; }
     * { box-sizing: border-box; }
     body { margin: 0; background: var(--paper); color: var(--ink); font: 14px/1.5 var(--sans); }
     main { max-width: 880px; margin: 0 auto; padding: 40px 24px 64px; }
@@ -26,12 +32,12 @@
     h2 { font: 600 17px/1.3 var(--serif); margin: 0 0 4px; }
     a { color: var(--bar); }
     .sub { color: var(--ink-soft); margin: 4px 0 0; }
-    .msg { margin-top: 48px; padding: 24px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+    .msg { margin-top: 48px; padding: 24px; border: 1px solid var(--line); border-radius: calc(10px * var(--rs)); background: var(--card); }
     .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-top: 28px; }
-    .tile { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+    .tile { background: var(--card); border: 1px solid var(--line); border-radius: calc(10px * var(--rs)); padding: 14px 16px; }
     .tile .n { font: 600 32px/1.1 var(--serif); font-variant-numeric: tabular-nums; }
     .tile .l { color: var(--ink-soft); font-size: 12.5px; margin-top: 4px; }
-    section.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; margin-top: 16px; }
+    section.card { background: var(--card); border: 1px solid var(--line); border-radius: calc(10px * var(--rs)); padding: 18px 20px; margin-top: 16px; }
     .note { color: var(--ink-soft); font-size: 12.5px; margin: 0 0 12px; }
     .chart { position: relative; }
     .chart svg { display: block; width: 100%; height: auto; overflow: visible; }
@@ -40,7 +46,7 @@
     .chart .bar { fill: var(--bar); }
     .chart .col.hover .bar { fill: var(--bar-hover); }
     .tip { position: absolute; pointer-events: none; background: var(--ink); color: var(--paper); font-size: 12px;
-           padding: 5px 9px; border-radius: 6px; white-space: nowrap; transform: translate(-50%, -100%); margin-top: -8px; }
+           padding: 5px 9px; border-radius: calc(6px * var(--rs)); white-space: nowrap; transform: translate(-50%, -100%); margin-top: -8px; }
     .tip[hidden] { display: none; }
     .split { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
     @media (max-width: 640px) { .split { grid-template-columns: 1fr; } }
@@ -78,6 +84,7 @@
     <div id="out"></div>
   </main>
   <script src="config.js"></script>
+  <script src="theme.js"></script>
   <script type="module" src="dashboard.js"></script>
 </body>
 </html>

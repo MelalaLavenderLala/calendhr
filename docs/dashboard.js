@@ -11,6 +11,24 @@ const DAY = 86400000;
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const isoDay = t => new Date(t).toISOString().slice(0, 10);
 
+// Wears the look picked in Calendhr on this browser: the same theme, appearance and theme color.
+function applyLook() {
+  let st = {};
+  try { st = JSON.parse(localStorage.getItem('calendhr.settings') || '{}') || {}; } catch {}
+  const a = st.appearance || 'light';
+  const dark = a === 'dark' || (a === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+  const { id, theme, colors: c } = lookFor(st, dark), root = document.documentElement;
+  const set = (k, v) => root.style.setProperty(k, v);
+  set('--paper', c[0]); set('--card', c[1]); set('--line', c[3]);
+  set('--ink', c[4]); set('--ink-soft', c[5]); set('--ink-faint', c[6]);
+  set('--bar', c[7]); set('--bar-hover', mix(c[7], dark ? '#FFFFFF' : '#000000', 0.2)); set('--on-bar', onColor(c[7]));
+  set('--serif', theme.display); set('--sans', theme.body); set('--rs', theme.corners);
+  root.dataset.theme = dark ? 'dark' : 'light'; root.dataset.look = id;
+}
+applyLook();
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyLook);
+addEventListener('storage', e => { if (e.key === 'calendhr.settings') applyLook(); });
+
 function message(html) { updated.textContent = ''; out.innerHTML = `<div class="msg">${html}</div>`; }
 
 async function load() {
