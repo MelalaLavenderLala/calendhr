@@ -1,8 +1,11 @@
-// The owner's dashboard: how many people use Calendhr and how actively. It reads the small activity
-// notes each signed-in copy keeps (dates, a class count and the theme; no names, emails or class
-// details). The Firestore rules let only the owner's account read them all.
-// It also lists what people sent with Report an Issue.
-// Add ?demo to the address to see the page with made-up numbers.
+// The dashboard: how many people use Calendhr and how actively, what people sent with Report an
+// Issue, and (for the owner) who's on the team. It reads the small activity notes each signed-in copy
+// keeps (dates, a class count and the theme; no names, emails or class details).
+// Who sees what (the Firestore rules enforce it):
+//   owner: everything, flagged reports included, and the Team section to pick Devs and Mods.
+//   Dev:   the numbers and the reports, minus flagged ones (offensive words, see wordfilter.js).
+//   Mod:   the reports, minus flagged ones.
+// Add ?demo to the address to see the page with made-up numbers (&as=dev or &as=mod for their view).
 const cfg = window.CALENDHR_FIREBASE || {};
 const SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
 const out = document.getElementById('out');
@@ -31,8 +34,21 @@ addEventListener('storage', e => { if (e.key === 'calendhr.settings') applyLook(
 
 function message(html) { updated.textContent = ''; out.innerHTML = `<div class="msg">${html}</div>`; }
 
+const ROLE_NAME = { owner: 'Owner', dev: 'Dev', mod: 'Mod' };
+async function sha256(s) {
+  const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+  return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+
 async function load() {
-  if (new URLSearchParams(location.search).has('demo')) { render(demoData(), true); return showReports(demoReports(), null); }
+  const q = new URLSearchParams(location.search);
+  if (q.has('demo')) {
+    const role = ROLE_NAME[q.get('as')] ? q.get('as') : 'owner';
+    show(role, role === 'mod' ? null : demoData(), true);
+    showReports(demoReports().filter(r => role === 'owner' || !r.flagged), role, null);
+    if (role === 'owner') showTeam(demoTeam(), null);
+    return;
+  }
   if (!cfg.apiKey) return message('Sign-in isn’t set up for this site.');
   const [{ initializeApp }, auth, fs] = await Promise.all([
     import(SDK + 'firebase-app.js'), import(SDK + 'firebase-auth.js'), import(SDK + 'firebase-firestore.js'),
@@ -40,30 +56,77 @@ async function load() {
   const fb = initializeApp(cfg);
   const a = auth.getAuth(fb);
   const db = fs.getFirestore(fb);
+  const signOutButton = () => { const b = document.getElementById('signout'); if (b) b.onclick = () => auth.signOut(a); };
   auth.onAuthStateChanged(a, async user => {
-    if (!user) return message('Sign in on <a href="./">Calendhr</a> with the owner’s account first, then come back to this page.');
+    if (!user) return message('Sign in on <a href="./">Calendhr</a> first, then come back to this page.');
+    const email = (user.email || '').toLowerCase();
+    let role = '';
+    if (user.uid === cfg.ownerUid || (user.emailVerified && email && await sha256(email) === cfg.ownerEmailHash)) role = 'owner';
+    else if (email) {
+      try { const r = await fs.getDoc(fs.doc(db, 'roles', email)); role = r.exists() ? r.data().role : ''; } catch {}
+    }
+    if (!ROLE_NAME[role]) {
+      message('This dashboard is for the Calendhr team. You’re signed in as ' + esc(user.email || 'an account') +
+        ', which isn’t on it. <button class="link" id="signout">Sign out</button>');
+      return signOutButton();
+    }
+    if (role !== 'owner' && !user.emailVerified) {
+      message(`You’re a ${ROLE_NAME[role]}. Verify your email first: <button class="link" id="verify">send me a link</button>, ` +
+        'click it, then sign out and back in on Calendhr.');
+      document.getElementById('verify').onclick = async e => {
+        try { await auth.sendEmailVerification(user); e.target.replaceWith('link sent, check your email'); }
+        catch (err) { e.target.replaceWith('couldn’t send it: ' + (err.message || err)); }
+      };
+      return;
+    }
     try {
-      const snap = await fs.getDocs(fs.collection(db, 'activity'));
-      render(snap.docs.map(d => d.data()), false);
-      try {
-        const rs = await fs.getDocs(fs.collection(db, 'reports'));
-        showReports(rs.docs.map(d => ({ id: d.id, ...d.data() })), {
-          done: (id, v) => fs.updateDoc(fs.doc(db, 'reports', id), { done: v }),
-          remove: id => fs.deleteDoc(fs.doc(db, 'reports', id)),
-        });
-      } catch (e) {
-        showReports(null, null, (e && e.code) === 'permission-denied'
-          ? 'Reports aren’t turned on yet: the database rules need the reports part published.'
-          : 'Couldn’t load the reports: ' + esc(e.message || e));
-      }
+      let rows = null;
+      if (role !== 'mod') rows = (await fs.getDocs(fs.collection(db, 'activity'))).docs.map(d => d.data());
+      show(role, rows, false);
     } catch (e) {
-      if ((e && e.code) === 'permission-denied') {
-        message('Only the owner’s account can see this dashboard. You’re signed in with a different one. ' +
-          '<button class="link" id="signout">Sign out</button>');
-        document.getElementById('signout').onclick = () => auth.signOut(a);
-      } else message('Couldn’t load the numbers: ' + esc(e.message || e));
+      return message((e && e.code) === 'permission-denied'
+        ? 'Your role isn’t turned on yet: the database rules need publishing. <button class="link" id="signout">Sign out</button>'
+        : 'Couldn’t load the numbers: ' + esc(e.message || e));
+    }
+    try {
+      // Devs and Mods ask only for reports that aren't flagged; the rules refuse them the rest.
+      const col = fs.collection(db, 'reports');
+      const rs = await fs.getDocs(role === 'owner' ? col : fs.query(col, fs.where('flagged', '==', false)));
+      showReports(rs.docs.map(d => ({ id: d.id, ...d.data() })), role, {
+        done: (id, v) => fs.updateDoc(fs.doc(db, 'reports', id), { done: v }),
+        remove: role === 'mod' ? null : id => fs.deleteDoc(fs.doc(db, 'reports', id)),
+      });
+    } catch (e) {
+      showReports(null, role, null, (e && e.code) === 'permission-denied'
+        ? 'Reports aren’t turned on for your role yet: the database rules need publishing.'
+        : 'Couldn’t load the reports: ' + esc(e.message || e));
+    }
+    if (role !== 'owner') return;
+    const teamAct = {
+      set: (em, r) => fs.setDoc(fs.doc(db, 'roles', em), { role: r, added: Date.now() }),
+      remove: em => fs.deleteDoc(fs.doc(db, 'roles', em)),
+    };
+    try {
+      const ts = await fs.getDocs(fs.collection(db, 'roles'));
+      showTeam(ts.docs.map(d => ({ email: d.id, ...d.data() })), teamAct);
+    } catch (e) {
+      showTeam(null, null, (e && e.code) === 'permission-denied'
+        ? 'The Team list isn’t turned on yet: the database rules need publishing.'
+        : 'Couldn’t load the team: ' + esc(e.message || e));
     }
   });
+}
+
+// The page for a role: Owner and Dev get the numbers (rows); a Mod gets the reports only.
+function show(role, rows, demo) {
+  if (rows) render(rows, demo);
+  else {
+    out.innerHTML = '<section class="card" id="reports"><h2>Reports</h2><p class="note">Loading…</p></section>';
+    updated.textContent = (demo ? 'Sample data · ' : '') + 'Updated ' + new Date().toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  }
+  updated.textContent += ` · You’re ${role === 'owner' ? 'the Owner' : 'a ' + ROLE_NAME[role]}`;
+  if (role === 'owner') document.getElementById('reports')
+    .insertAdjacentHTML('afterend', '<section class="card" id="team"><h2>Team</h2><p class="note">Loading…</p></section>');
 }
 
 function render(rows, demo) {
@@ -137,19 +200,21 @@ function render(rows, demo) {
 
 // What people sent with Report an Issue: open ones first, newest first.
 const KIND = { bug: 'Problem', idea: 'Idea', other: 'Other' };
-function showReports(list, act, problem) {
+function showReports(list, role, act, problem) {
   const el = document.getElementById('reports'); if (!el) return;
   if (!list) { el.innerHTML = `<h2>Reports</h2><p class="note">${problem}</p>`; return; }
   list.sort((a, b) => (a.done - b.done) || (b.created - a.created));
   const open = list.filter(r => !r.done).length;
   const when = t => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const hidden = role === 'owner' ? ' Reports with offensive words are marked Flagged: only you can see those.'
+    : ' Reports with offensive words are left out; only the owner sees them.';
   el.innerHTML = `<h2>Reports</h2>
-    <p class="note">${list.length ? `${open} open, ${list.length - open} done.` : 'Nothing yet.'} Sent from Settings → Help → Report an Issue.</p>
+    <p class="note">${list.length ? `${open} open, ${list.length - open} done.` : 'Nothing yet.'} Sent from Settings → Help → Report an Issue.${hidden}</p>
     ${list.map(r => `<article class="report ${r.done ? 'done' : ''}" data-id="${esc(r.id)}">
-      <div class="rhead"><span class="kind ${esc(r.kind)}">${esc(KIND[r.kind] || 'Other')}</span>
+      <div class="rhead"><span class="kind ${esc(r.kind)}">${esc(KIND[r.kind] || 'Other')}</span>${r.flagged ? '<span class="kind flag" title="Offensive words. Only you can see this report.">Flagged</span>' : ''}
         <span class="meta">${esc(when(r.created))} · ${r.platform === 'mac' ? 'Mac app' : 'Website'}${r.uid ? ' · signed in' : ''}</span>
         <span class="acts">${act ? `<button class="link" data-done>${r.done ? 'Reopen' : 'Mark done'}</button>
-          <button class="link" data-del>Delete</button>` : ''}</span></div>
+          ${act.remove ? '<button class="link" data-del>Delete</button>' : ''}` : ''}</span></div>
       <p class="rtext">${esc(r.text)}</p>
       ${r.email ? `<p class="rmeta">Reply to <a href="mailto:${esc(r.email)}?subject=${encodeURIComponent('Your Calendhr report')}">${esc(r.email)}</a></p>` : ''}
       ${r.details ? `<p class="rmeta">${esc(r.details)}</p>` : ''}
@@ -157,12 +222,62 @@ function showReports(list, act, problem) {
   if (!act) return;
   el.querySelectorAll('.report').forEach(a => {
     const r = list.find(x => x.id === a.dataset.id);
-    a.querySelector('[data-done]').onclick = async () => { await act.done(r.id, !r.done); r.done = !r.done; showReports(list, act); };
-    a.querySelector('[data-del]').onclick = async () => {
+    a.querySelector('[data-done]').onclick = async () => { await act.done(r.id, !r.done); r.done = !r.done; showReports(list, role, act); };
+    const del = a.querySelector('[data-del]');
+    if (del) del.onclick = async () => {
       if (!confirm('Delete this report? It can’t be brought back.')) return;
-      await act.remove(r.id); list.splice(list.indexOf(r), 1); showReports(list, act);
+      await act.remove(r.id); list.splice(list.indexOf(r), 1); showReports(list, role, act);
     };
   });
+}
+
+// The owner's Team: who's a Dev or Mod, by email. Only the owner's account sees or changes it.
+function showTeam(list, act, problem) {
+  const el = document.getElementById('team'); if (!el) return;
+  const intro = `<h2>Team</h2><p class="note">Devs see the numbers and the reports. Mods see the reports and can mark them done.
+    Neither sees flagged reports. A role starts working once that person signs in to Calendhr with that email and verifies it.</p>`;
+  if (!list) { el.innerHTML = intro + `<p class="note">${problem}</p>`; return; }
+  list.sort((a, b) => a.email.localeCompare(b.email));
+  const opts = r => ['dev', 'mod'].map(v => `<option value="${v}"${v === r ? ' selected' : ''}>${ROLE_NAME[v]}</option>`).join('');
+  el.innerHTML = intro + `
+    <form class="team-add" id="team-add">
+      <input type="email" id="t-email" placeholder="Their email" autocomplete="off" aria-label="Email" required>
+      <select id="t-role" aria-label="Role">${opts('mod')}</select>
+      <button class="btn" type="submit">Add</button>
+    </form>
+    <p class="terr" id="t-err" hidden></p>
+    ${list.length ? list.map(m => `<div class="member" data-email="${esc(m.email)}">
+      <span class="em">${esc(m.email)}</span>
+      <select data-role aria-label="Role for ${esc(m.email)}">${opts(m.role)}</select>
+      <button class="link" data-rm>Remove</button></div>`).join('') : '<p class="note">No one yet.</p>'}`;
+  if (!act) return;
+  const err = el.querySelector('#t-err');
+  const fail = e => { err.hidden = false; err.textContent = 'Couldn’t save that: ' + (e.message || e); };
+  el.querySelector('#team-add').onsubmit = async e => {
+    e.preventDefault();
+    const em = el.querySelector('#t-email').value.trim().toLowerCase(), r = el.querySelector('#t-role').value;
+    if (!/^[^@\s/]+@[^@\s/]+\.[^@\s/]+$/.test(em)) { err.hidden = false; err.textContent = 'That email doesn’t look right.'; return; }
+    try {
+      await act.set(em, r);
+      const old = list.find(m => m.email === em);
+      if (old) old.role = r; else list.push({ email: em, role: r, added: Date.now() });
+      showTeam(list, act);
+    } catch (x) { fail(x); }
+  };
+  el.querySelectorAll('.member').forEach(row => {
+    const m = list.find(x => x.email === row.dataset.email);
+    row.querySelector('[data-role]').onchange = async e => {
+      try { await act.set(m.email, e.target.value); m.role = e.target.value; } catch (x) { fail(x); e.target.value = m.role; }
+    };
+    row.querySelector('[data-rm]').onclick = async () => {
+      if (!confirm(`Take ${m.email} off the team?`)) return;
+      try { await act.remove(m.email); list.splice(list.indexOf(m), 1); showTeam(list, act); } catch (x) { fail(x); }
+    };
+  });
+}
+
+function demoTeam() {
+  return [{ email: 'helper@example.com', role: 'mod', added: 0 }, { email: 'coder@example.com', role: 'dev', added: 0 }];
 }
 
 function demoReports() {
@@ -171,6 +286,7 @@ function demoReports() {
     { id: 'a', kind: 'bug', text: 'When I click a class twice the details box stays open.', platform: 'web', created: now - 3 * 3600000, done: false, uid: 'x', email: 'student@example.com', details: 'Web · Safari · window 1280×800 · theme paper, light · 6 classes' },
     { id: 'b', kind: 'idea', text: 'Could homework show on the menu bar too?', platform: 'mac', created: now - 2 * DAY, done: false, uid: '', email: '', details: '' },
     { id: 'c', kind: 'other', text: 'Love the typewriter theme!', platform: 'web', created: now - 5 * DAY, done: true, uid: 'y', email: '', details: '' },
+    { id: 'd', kind: 'other', text: 'this app is trash and so are you, idiot', platform: 'web', created: now - 6 * 3600000, done: false, uid: '', email: '', details: '', flagged: true },
   ];
 }
 

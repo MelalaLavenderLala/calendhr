@@ -7,8 +7,10 @@ const app = window.Calendhr;
 const state = {
   configured: !!cfg.apiKey,
   user: null, error: '', syncing: false, statusText: '',
+  // 'owner', 'dev', 'mod' or '' (see roleOf). A Dev or Mod role works once the email is verified.
+  role: '', verified: false,
   push() {},
-  async signIn() {}, async signUp() {}, async signOut() {}, async resetPassword() {},
+  async signIn() {}, async signUp() {}, async signOut() {}, async resetPassword() {}, async sendVerification() {},
   async sendReport() { throw new Error('Couldn’t reach the report server. Check your internet and try again.'); },
 };
 window.CalendhrSync = state;
@@ -78,14 +80,16 @@ async function start() {
   };
   setInterval(recordActivity, 60 * 60 * 1000);
 
-  // Report an Issue: one note in reports/, which only the owner's account can read. It works signed
-  // in or not. The email goes along only when the person ticks "let the developer reply".
+  // Report an Issue: one note in reports/, read on the Dashboard by the owner and the Devs and Mods.
+  // It works signed in or not. The email goes along only when the person ticks "let the developer reply".
+  // A report with offensive words (wordfilter.js) is marked flagged: only the owner's account sees it.
   state.sendReport = async ({ kind, text, details, reply }) => {
     const u = state.user;
+    text = String(text).slice(0, 4000); details = String(details || '').slice(0, 600);
     try {
       await fs.addDoc(fs.collection(db, 'reports'), {
-        kind, text: String(text).slice(0, 4000), details: String(details || '').slice(0, 600),
-        platform: 'web', created: Date.now(), done: false,
+        kind, text, details, platform: 'web', created: Date.now(), done: false,
+        flagged: reportIsOffensive(text + ' ' + details),
         uid: u ? u.uid : '', email: u && reply ? (u.email || '') : '',
       });
     } catch (e) {
@@ -105,13 +109,15 @@ async function start() {
     return auth.sendPasswordResetEmail(a, email).catch(e => { throw new Error(friendly(e)); });
   };
   state.signOut = () => auth.signOut(a);
+  state.sendVerification = () => a.currentUser && auth.sendEmailVerification(a.currentUser).catch(e => { throw new Error(friendly(e)); });
 
   auth.onAuthStateChanged(a, async user => {
     unsub?.(); unsub = null; lastSent = '';
     state.user = user ? { uid: user.uid, email: user.email } : null;
-    state.error = '';
+    state.error = ''; state.role = ''; state.verified = !!user?.emailVerified;
     app.refreshAccount();
     if (!user) return;
+    roleOf(user, fs, db).then(r => { if (state.user?.uid === user.uid) { state.role = r; app.refreshAccount(); } });
 
     try {
       const snap = await fs.getDoc(ref(user.uid));
@@ -138,4 +144,22 @@ async function start() {
       app.refreshAccount();
     }, e => { state.error = friendly(e); app.refreshAccount(); });
   });
+}
+
+// Who this account is to Calendhr: 'owner' (cfg.ownerUid, or a verified email matching cfg.ownerEmailHash),
+// 'dev' or 'mod' (picked by the owner on the Dashboard, saved at roles/{email}), or ''.
+async function roleOf(user, fs, db) {
+  if (user.uid === cfg.ownerUid) return 'owner';
+  const email = (user.email || '').toLowerCase();
+  if (!email) return '';
+  if (user.emailVerified && cfg.ownerEmailHash && await sha256(email) === cfg.ownerEmailHash) return 'owner';
+  try {
+    const snap = await fs.getDoc(fs.doc(db, 'roles', email));
+    const r = snap.exists() ? snap.data().role : '';
+    return r === 'dev' || r === 'mod' ? r : '';
+  } catch { return ''; }
+}
+async function sha256(s) {
+  const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+  return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
 }

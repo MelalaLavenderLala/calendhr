@@ -69,6 +69,18 @@
     .rhead .acts { margin-left: auto; display: flex; gap: 12px; }
     .rtext { margin: 6px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
     .rmeta { margin: 4px 0; font-size: 12px; color: var(--ink-soft); overflow-wrap: anywhere; }
+    .kind.flag { background: color-mix(in srgb, #d0453a 20%, transparent); color: var(--ink); }
+    .team-add { display: flex; gap: 8px; flex-wrap: wrap; margin: 4px 0 8px; }
+    .team-add input, .member select, .team-add select { font: inherit; color: var(--ink); background: var(--paper);
+      border: 1px solid var(--line); border-radius: calc(6px * var(--rs)); padding: 6px 10px; }
+    .team-add input { flex: 1; min-width: 200px; }
+    .team-add input:focus-visible, select:focus-visible, .btn:focus-visible, button.link:focus-visible { outline: 2px solid var(--bar); outline-offset: 2px; }
+    .btn { font: 600 13px var(--sans); background: var(--bar); color: var(--on-bar); border: 0; border-radius: calc(6px * var(--rs));
+      padding: 7px 16px; cursor: pointer; }
+    .btn:hover { background: var(--bar-hover); }
+    .terr { color: #d0453a; font-size: 12.5px; margin: 0 0 8px; }
+    .member { display: flex; align-items: center; gap: 12px; border-top: 1px solid var(--line); padding: 8px 0; }
+    .member .em { flex: 1; overflow-wrap: anywhere; }
     button.link { background: none; border: 0; padding: 0; color: var(--bar); font: inherit; cursor: pointer; text-decoration: underline; }
   </style>
 </head>

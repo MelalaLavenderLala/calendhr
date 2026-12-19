@@ -6,6 +6,9 @@ window.CALENDHR_FIREBASE = {
   authDomain: 'homeroom-b87a1.firebaseapp.com',
   projectId: 'homeroom-b87a1',
   appId: '1:284125379286:web:099ce953596eb4bd1e2777',
-  // The owner's account id: only it sees the Dashboard button (the Firestore rules guard the numbers).
+  // The owner's account: this account id, or an account with a verified email whose SHA-256 is
+  // ownerEmailHash (kept as a hash so the email isn't in this public file). The owner sees everything
+  // on the Dashboard and picks the Devs and Mods there. The Firestore rules hold the same two values.
   ownerUid: 'e6QlAV9ZzkfybgP3yD24tQRZPrs2',
+  ownerEmailHash: 'bf52d388b9e7429d9ea919030284678aed2e06fe9ed943b9916184f4c1a40327',
 };

@@ -1428,9 +1428,18 @@ function renderSettings() {
   } else if (sync.user) {
     account = srow(`Signed in as ${esc(sync.user.email)}`, esc(sync.statusText || 'Your classes sync with the Mac app and any other browser you sign in on.'),
       '<button class="cozy small" id="acct-out">Sign Out</button>');
-    if (sync.user.uid === (window.CALENDHR_FIREBASE || {}).ownerUid) {
-      account += srow('Dashboard', 'How many people use Calendhr and how actively. Only your account can see it.',
-        '<a class="cozy small" href="dashboard.html" target="_blank" rel="noopener" style="text-decoration:none">Open Dashboard</a>');
+    // Owner, Dev or Mod: a role row and the Dashboard. A Dev or Mod role needs a verified email.
+    const dash = '<a class="cozy small" href="dashboard.html" target="_blank" rel="noopener" style="text-decoration:none">Open Dashboard</a>';
+    if (sync.role === 'owner') {
+      account += srow('Role: Owner and Dev', 'You see everything on the Dashboard, flagged reports too, and choose who’s a Dev or Mod there.', dash);
+    } else if (sync.role && !sync.verified) {
+      account += srow(`Role: ${sync.role === 'dev' ? 'Dev' : 'Mod'}, waiting on your email`,
+        'Verify your email to use it: we’ll send you a link. Then sign out and back in.',
+        '<button class="cozy small" id="acct-verify">Send Link</button>');
+    } else if (sync.role === 'dev') {
+      account += srow('Role: Dev', 'You can see the Dashboard: how many people use Calendhr, and the reports.', dash);
+    } else if (sync.role === 'mod') {
+      account += srow('Role: Mod', 'You can read the reports on the Dashboard and mark them done.', dash);
     }
   } else {
     const creating = S.acct.mode === 'up', shown = S.acct.show;
@@ -1532,6 +1541,7 @@ function renderSettings() {
   $('#acct-pass2')?.addEventListener('keydown', e => { if (e.key === 'Enter') bu?.click(); });
   const br = $('#acct-reset'); if (br) br.onclick = () => run(async () => { await sync.resetPassword(val('acct-email')); showErr(''); toast('Password reset email sent.', false); });
   const bo = $('#acct-out'); if (bo) bo.onclick = () => run(() => sync.signOut());
+  const bv = $('#acct-verify'); if (bv) bv.onclick = () => run(async () => { await sync.sendVerification(); toast('Verification link sent. Check your email.', false); });
   $('#acct-pass')?.addEventListener('keydown', e => { if (e.key === 'Enter') (bi || bu)?.click(); });
 }
 

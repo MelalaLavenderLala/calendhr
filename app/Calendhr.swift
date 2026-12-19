@@ -6,6 +6,7 @@ import AppKit
 import UserNotifications
 import UniformTypeIdentifiers
 import WidgetKit
+import CryptoKit
 
 // MARK: - App
 
@@ -3676,8 +3677,10 @@ enum CloudConfig {
     static let apiKey = "AIzaSyARV-g1ObhiaRciJMFDTksX6UIoaTM5-I4"
     static let projectId = "homeroom-b87a1"
     static var isSet: Bool { !apiKey.isEmpty && !projectId.isEmpty }
-    /// The owner's account: only it sees the Dashboard button (the Firestore rules guard the numbers).
+    /// The owner's account: this id, or the email whose SHA-256 is ownerEmailHash (a hash, as the repo is
+    /// public). The owner, Devs and Mods see the Dashboard button; the Firestore rules guard what's on it.
     static let ownerUid = "e6QlAV9ZzkfybgP3yD24tQRZPrs2"
+    static let ownerEmailHash = "bf52d388b9e7429d9ea919030284678aed2e06fe9ed943b9916184f4c1a40327"
     static let dashboardURL = URL(string: "https://melalalavenderlala.github.io/calendhr/dashboard.html")!
 }
 
@@ -3700,6 +3703,8 @@ final class CloudSync: ObservableObject {
     @Published private(set) var problem: String?
     @Published private(set) var syncing = false
     @Published private(set) var lastSync: Date?
+    /// "owner", "dev", "mod" or "": Devs and Mods are picked by the owner on the Dashboard (roles/{email}).
+    @Published private(set) var role = ""
 
     private weak var model: AppModel?
     private var account: StoredAccount?
@@ -3716,7 +3721,20 @@ final class CloudSync: ObservableObject {
         .appendingPathComponent("Calendhr/account.json")
 
     var signedIn: Bool { account != nil }
-    var isOwner: Bool { account?.uid == CloudConfig.ownerUid }
+    var isOwner: Bool { role == "owner" }
+
+    /// Looks up this account's role. Owner by id or email; otherwise roles/{email}, if the owner added it.
+    private func loadRole() async {
+        guard let account else { role = ""; return }
+        let em = account.email.lowercased()
+        let hash = SHA256.hash(data: Data(em.utf8)).map { String(format: "%02x", $0) }.joined()
+        if account.uid == CloudConfig.ownerUid || (!em.isEmpty && hash == CloudConfig.ownerEmailHash) { role = "owner"; return }
+        guard !em.isEmpty, let path = em.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))),
+              let doc = try? await firestore("GET", path: "roles/\(path)", body: nil),
+              let r = ((doc["fields"] as? [String: Any])?["role"] as? [String: Any])?["stringValue"] as? String,
+              r == "dev" || r == "mod" else { role = ""; return }
+        role = r
+    }
 
     func start(model: AppModel) {
         self.model = model
@@ -3726,7 +3744,7 @@ final class CloudSync: ObservableObject {
         account = a
         email = a.email
         watch()
-        Task { await pull(launching: true) }
+        Task { await pull(launching: true); await loadRole() }
     }
 
     /// The synced settings as last sent or taken in, to tell when one changes on this Mac.
@@ -3783,7 +3801,7 @@ final class CloudSync: ObservableObject {
         if let o = settingsObserver { NotificationCenter.default.removeObserver(o); settingsObserver = nil }
         try? FileManager.default.removeItem(at: accountURL)
         account = nil; idToken = nil; lastSynced = nil
-        email = nil; problem = nil; lastSync = nil
+        email = nil; problem = nil; lastSync = nil; role = ""
     }
 
     private func finishSignIn(_ r: [String: Any]) async throws {
@@ -3796,6 +3814,7 @@ final class CloudSync: ObservableObject {
         store(a)
         email = a.email
         problem = nil
+        Task { await loadRole() }
         // Keep the classes from both sides: what's in your account plus anything only on this Mac.
         syncing = true
         defer { syncing = false }
@@ -3937,8 +3956,9 @@ final class CloudSync: ObservableObject {
 
     // MARK: Report an Issue
 
-    /// Sends a report to reports/, which only the owner's account can read. It works signed in or not;
-    /// the email goes along only when `reply` is on.
+    /// Sends a report to reports/, read on the Dashboard by the owner and the Devs and Mods. It works signed
+    /// in or not; the email goes along only when `reply` is on. With offensive words it's sent flagged:
+    /// then only the owner's account can read it.
     func sendReport(kind: String, text: String, details: String, reply: Bool) async throws {
         guard !CloudConfig.apiKey.isEmpty else { throw CloudError(message: "Reports can't be sent from this copy of Calendhr.") }
         let url = URL(string: "https://firestore.googleapis.com/v1/projects/\(CloudConfig.projectId)/databases/(default)/documents/reports")!
@@ -3952,8 +3972,10 @@ final class CloudSync: ObservableObject {
             if reply { email = account.email }
         }
         func str(_ v: String) -> [String: Any] { ["stringValue": v] }
+        let text = String(text.prefix(4000)), details = String(details.prefix(600))
         let body: [String: Any] = ["fields": [
-            "kind": str(kind), "text": str(String(text.prefix(4000))), "details": str(String(details.prefix(600))),
+            "kind": str(kind), "text": str(text), "details": str(details),
+            "flagged": ["booleanValue": OffensiveWords.found(in: text + " " + details)],
             "platform": str("mac"), "created": ["integerValue": String(Int64(Date().timeIntervalSince1970 * 1000))],
             "done": ["booleanValue": false], "uid": str(uid), "email": str(email),
         ]]
@@ -4350,8 +4372,11 @@ extension SettingsView {
                 }
                 .buttonStyle(CozyButtonStyle(small: true))
             }
-            if cloud.isOwner {
-                SettingRow("Dashboard", note: "How many people use Calendhr and how actively. Opens in your browser; sign in there too.") {
+            if !cloud.role.isEmpty {
+                SettingRow(cloud.isOwner ? "Role: Owner and Dev" : cloud.role == "dev" ? "Role: Dev" : "Role: Mod",
+                           note: cloud.isOwner ? "You see everything on the Dashboard, flagged reports too, and choose who's a Dev or Mod there."
+                               : cloud.role == "dev" ? "The Dashboard shows how many people use Calendhr, and the reports. Opens in your browser; sign in there too."
+                               : "You can read the reports on the Dashboard and mark them done. Opens in your browser; sign in there too.") {
                     Button("Open Dashboard") { NSWorkspace.shared.open(CloudConfig.dashboardURL) }
                         .buttonStyle(CozyButtonStyle(small: true))
                 }
@@ -4674,4 +4699,61 @@ struct SettingRow<Control: View>: View {
 
 struct RowDivider: View {
     var body: some View { Rectangle().fill(Theme.line).frame(height: 1).padding(.leading, 14) }
+}
+
+/// The offensive-word check for Report an Issue, the same as the website's (docs/wordfilter.js).
+/// A report that trips it is sent flagged: only the owner's account can read it.
+enum OffensiveWords {
+    /// Found anywhere, even inside a longer word.
+    static let parts = ["fuck", "fuk", "fck", "fvck", "phuck", "shit", "cunt", "nigg", "nigga", "bitch", "whore",
+        "slut", "fagg", "retard", "porn", "dildo", "motherf", "asshole", "arsehole", "jackass", "dumbass",
+        "kike", "tranny", "kill yourself", "kill urself", "killyourself", "go die", "hope you die", "bullshit",
+        "pedophile", "paedophile", "cocksuck", "blowjob", "handjob", "jerkoff", "jizz", "wanker", "twat", "nazi", "hitler"]
+    /// Found only as whole words, so "class", "Dickens" or "grape" are fine.
+    static let words = ["ass", "arse", "cock", "dick", "dicks", "fag", "fags", "kys", "cum", "tits", "titties",
+        "wank", "spic", "chink", "dyke", "rape", "raped", "raping", "rapist", "pedo", "pedos", "pussy", "bastard", "boobs", "penis", "stfu",
+        "gtfo", "wtf", "milf", "hoe", "hoes", "thot", "screw you", "piss off", "damn you", "idiot", "moron", "loser"]
+    static let leet: [Character: Character] = ["0": "o", "1": "i", "!": "i", "|": "i", "3": "e", "4": "a", "@": "a",
+                                               "5": "s", "$": "s", "7": "t", "+": "t", "8": "b", "9": "g"]
+
+    /// Starred-out swears: f*ck, f**k, sh*t, b*tch, c*nt.
+    static let starred = try! NSRegularExpression(pattern: #"\b(f[*#%]+c?k|f[*#%]+ck|fu[*#%]+k|sh[*#%]+t|s[*#%]+it|b[*#%]+tch|bi[*#%]+ch|c[*#%]+nt)"#, options: .caseInsensitive)
+
+    static func found(in text: String) -> Bool {
+        if starred.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil { return true }
+        let t = plain(text)
+        let parts1 = parts.filter { squeeze($0) == $0 }, words1 = words.filter { squeeze($0) == $0 }
+        return hits(t, parts, words) || hits(squeeze(t), parts1, words1)
+    }
+    private static func hits(_ t: String, _ ps: [String], _ ws: [String]) -> Bool {
+        let padded = " \(t) "
+        return ps.contains { t.contains($0) } || ws.contains { padded.contains(" \($0) ") }
+    }
+    /// Letters only, one space between words, 3+ of a letter cut to two, and "f u c k" joined up.
+    private static func plain(_ s: String) -> String {
+        let folded = s.lowercased().folding(options: .diacriticInsensitive, locale: nil)
+        var out = "", lastSpace = true
+        for c in folded {
+            let ch = leet[c] ?? c
+            if ch >= "a" && ch <= "z" { out.append(ch); lastSpace = false }
+            else if !lastSpace { out.append(" "); lastSpace = true }
+        }
+        out = out.trimmingCharacters(in: .whitespaces)
+        var cut = "", run = 0, prev: Character = " "
+        for c in out { run = c == prev ? run + 1 : 1; prev = c; if run <= 2 || c == " " { cut.append(c) } }
+        // Join runs of three or more single letters.
+        let tokens = cut.split(separator: " ").map(String.init)
+        var result: [String] = [], i = 0
+        while i < tokens.count {
+            var j = i
+            while j < tokens.count && tokens[j].count == 1 { j += 1 }
+            if j - i >= 3 { result.append(tokens[i..<j].joined()); i = j } else { result.append(tokens[i]); i += 1 }
+        }
+        return result.joined(separator: " ")
+    }
+    private static func squeeze(_ s: String) -> String {
+        var out = "", prev: Character? = nil
+        for c in s where c != prev || !c.isLetter { out.append(c); prev = c }
+        return out
+    }
 }

@@ -2,13 +2,34 @@ rules_version = '2';
 // Each account can read and write only its own classes, at users/{its own id}.
 // Each account also keeps a small activity note at activity/{its own id}: when it was last used,
 // on the web or the Mac, how many classes it has and its theme. No names, emails or class details.
-// Only the owner's account can read everyone's activity notes, for the dashboard.
-// Anyone can send a report (Report an Issue) to reports/. Only the owner's account can read them,
-// mark them done or delete them. A report carries an email only if its sender's own account sent it.
+// The owner, and the Devs, can read everyone's activity notes, for the dashboard.
+// Anyone can send a report (Report an Issue) to reports/. The owner can read, mark done and delete
+// them all. Devs and Mods can read and mark done the ones that aren't flagged; Devs can delete those.
+// A report with offensive words must be sent flagged: the app checks a long list (docs/wordfilter.js);
+// these rules check a short one, so a report sent some other way can't skip it.
+// A report carries an email only if its sender's own account sent it.
+// The owner is one account id, or a verified email whose SHA-256 is below (a hash, as this file is
+// public). The owner picks the Devs and Mods at roles/{email}; a role counts only with a verified email.
 service cloud.firestore {
   match /databases/{database}/documents {
+    function verifiedEmail() {
+      return request.auth != null && request.auth.token.get('email_verified', false) == true
+        && request.auth.token.get('email', '') != '';
+    }
     function isOwner() {
-      return request.auth != null && request.auth.uid == 'e6QlAV9ZzkfybgP3yD24tQRZPrs2';
+      return request.auth != null && (request.auth.uid == 'e6QlAV9ZzkfybgP3yD24tQRZPrs2'
+        || (verifiedEmail() && hashing.sha256(request.auth.token.email.lower()).toHexString().lower()
+            == 'bf52d388b9e7429d9ea919030284678aed2e06fe9ed943b9916184f4c1a40327'));
+    }
+    function hasRole(roles) {
+      return verifiedEmail()
+        && exists(/databases/$(database)/documents/roles/$(request.auth.token.email.lower()))
+        && get(/databases/$(database)/documents/roles/$(request.auth.token.email.lower())).data.role in roles;
+    }
+    function isDev() { return isOwner() || hasRole(['dev']); }
+    function isTeam() { return isOwner() || hasRole(['dev', 'mod']); }
+    function offensive(t) {
+      return t.lower().matches('(?s).*(fuck|fuk|fck|shit|cunt|nigg|bitch|whore|slut|fagg|retard|porn|dildo|motherf|asshole|kike|tranny|kill yo?u?r?self|cocksuck|(^|[^a-z])(ass|cock|dick|fag|kys|cum|tits|twat|wank|spic|chink|dyke|rape|rapist|pussy|bastard|idiot|moron)([^a-z]|$)).*');
     }
     match /users/{uid} {
       allow read, delete: if request.auth != null && request.auth.uid == uid;
@@ -19,7 +40,7 @@ service cloud.firestore {
         && request.resource.data.updated is int;
     }
     match /activity/{uid} {
-      allow read: if request.auth != null && (request.auth.uid == uid || isOwner());
+      allow read: if request.auth != null && (request.auth.uid == uid || isDev());
       allow delete: if request.auth != null && request.auth.uid == uid;
       allow create, update: if request.auth != null && request.auth.uid == uid
         && request.resource.data.keys().hasOnly(['first', 'last', 'lastWeb', 'lastMac', 'days', 'classes', 'theme'])
@@ -30,9 +51,14 @@ service cloud.firestore {
         && request.resource.data.theme is string && request.resource.data.theme.size() < 24;
     }
     match /reports/{id} {
-      allow read, delete: if isOwner();
-      allow update: if isOwner() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['done']);
-      allow create: if request.resource.data.keys().hasOnly(['kind', 'text', 'details', 'platform', 'created', 'done', 'uid', 'email'])
+      allow read: if isOwner() || (resource.data.flagged == false && isTeam());
+      allow delete: if isOwner() || (resource.data.flagged == false && isDev());
+      allow update: if (isOwner() || (resource.data.flagged == false && isTeam()))
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['done']);
+      allow create: if request.resource.data.keys().hasOnly(['kind', 'text', 'details', 'platform', 'created', 'done', 'uid', 'email', 'flagged'])
+        && request.resource.data.get('flagged', false) is bool
+        && (request.resource.data.get('flagged', false) == true
+            || !offensive(request.resource.data.text + ' ' + request.resource.data.details))
         && request.resource.data.kind in ['bug', 'idea', 'other']
         && request.resource.data.text is string && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 4000
         && request.resource.data.details is string && request.resource.data.details.size() <= 600
@@ -41,6 +67,13 @@ service cloud.firestore {
         && (request.resource.data.uid == '' || (request.auth != null && request.resource.data.uid == request.auth.uid))
         && (request.resource.data.email == '' || (request.auth != null && request.resource.data.uid == request.auth.uid
             && request.resource.data.email == request.auth.token.email));
+    }
+    match /roles/{email} {
+      allow read: if isOwner() || (request.auth != null && request.auth.token.get('email', '').lower() == email);
+      allow delete: if isOwner();
+      allow create, update: if isOwner() && email == email.lower() && email.matches('[^@ /]+@[^@ /]+[.][^@ /]+')
+        && request.resource.data.keys().hasOnly(['role', 'added'])
+        && request.resource.data.role in ['dev', 'mod'] && request.resource.data.added is int;
     }
   }
 }
