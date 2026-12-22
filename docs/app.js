@@ -456,6 +456,7 @@ function renderTop() {
   } else if (!any) {
     note.innerHTML = icon('cup', 'inline') + ' ' + (S.events.length ? 'A quiet week. Click any time to add a class.' : 'Your week is wide open. Click any time to add a class.');
   } else note.textContent = '';
+  note.title = note.textContent.trim();  // the whole note on hover, when a narrow window cuts it short
   void z;
 }
 
@@ -525,6 +526,8 @@ function eventHTML(p, days, colW, H, exact) {
   const h = Math.max((end - start) / 60 * H - 2, MIN_READABLE - 2);
   const cardW = Math.max(w - 6 - room, 12);
   const compact = h < 40, tall = h > 70;
+  // The overlap mark sits in the corner; on a very narrow block it would cover the name, so it's left off there.
+  const warn = exact && p.overlaps && cardW >= 44;
   const selected = S.popoverId === p.id;
   const past = S.settings.dimPast && o.endDate < new Date();
   const timeText = p.cont ? `until ${clock(shownEnd)}` : (compact ? clock(shownStart) : range(shownStart, shownEnd));
@@ -533,13 +536,13 @@ function eventHTML(p, days, colW, H, exact) {
   const vars = evVars(e.colorIndex);
   const nowM = nowMinutes(), nowIn = !pend && days[dayIdx] === todayKey() && nowM >= start && nowM < timeEnd;
   const nowVar = nowIn ? `;--now:${(nowM - start) / 60 * H}px` : '';
-  let out = `<div class="ev ${compact ? 'compact' : ''} ${tall ? 'tall' : ''} ${selected ? 'selected' : ''} ${past ? 'past' : ''} ${nowIn ? 'now-in' : ''}"
+  let out = `<div class="ev ${compact ? 'compact' : ''} ${tall ? 'tall' : ''} ${selected ? 'selected' : ''} ${past ? 'past' : ''} ${nowIn ? 'now-in' : ''} ${warn ? 'has-warn' : ''}"
     data-pid="${esc(p.id)}" style="${vars}${nowVar};left:${x + 2}px;top:${y}px;width:${cardW}px;height:${h}px;z-index:${z}"
     title="${esc(e.name)}, ${esc(range(o.start, o.end))}" role="button" tabindex="0"
     aria-label="${esc(e.name)}, ${esc(range(o.start, o.end))}${exact && p.overlaps ? ', overlaps another class' : ''}">
     <div class="body"><div class="name">${esc(e.name)}</div><div class="time">${esc(timeText)}${repeat}</div>
     ${!compact && e.topic && h > 62 ? `<div class="topic">${esc(e.topic)}</div>` : ''}</div>
-    ${exact && p.overlaps ? `<span class="warn">${icon('warnFill')}</span>` : ''}
+    ${warn ? `<span class="warn">${icon('warnFill')}</span>` : ''}
     ${!p.cont && o.end <= 1440 ? '<div class="resize" data-resize="1"></div>' : ''}
   </div>`;
   if (exact) {
@@ -2022,6 +2025,17 @@ function init() {
   $('#sync-status').onclick = () => openSettings('account');
   $('#sidebar-toggle').onclick = () => { setSetting('sidebar', !S.settings.sidebar); render(); };
   if (innerWidth <= 860 && S.settings.sidebar) { S.settings.sidebar = false; render(); }
+  // On a narrow screen the sidebar lies over the calendar (and its own button): a tap beside it closes it.
+  // …and only closes it: the click that follows doesn't also press what was under the finger.
+  let swallowClick = false;
+  $('#main').addEventListener('pointerdown', e => {
+    swallowClick = false;
+    if (innerWidth > 860 || !S.settings.sidebar || e.target.closest('.backdrop')) return;
+    e.preventDefault(); e.stopPropagation();
+    S.settings.sidebar = false; render();
+    swallowClick = true;
+  }, true);
+  $('#main').addEventListener('click', e => { if (swallowClick) { swallowClick = false; e.stopPropagation(); e.preventDefault(); } }, true);
 
   document.addEventListener('pointerdown', e => {
     if (S.popoverId && !e.target.closest('#popover') && !e.target.closest('.ev') && !e.target.closest('.backdrop')) closePopover();

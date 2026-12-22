@@ -11,6 +11,7 @@
   --ink-faint: #A3AEB6;
   --accent: #23866A;
   --accent-on-ink: #A6DCCB;
+  --alert: #C2452D;   /* warnings (overlaps, homework due or late), the same brick red in every theme */
   --hour: 56px;
   --rs: 1;
   --gutter: 64px;
@@ -28,6 +29,7 @@
   --ink-faint: #56616A;
   --accent: #4FC09A;
   --accent-on-ink: #1C6A53;
+  --alert: #F07A62;
   color-scheme: dark;
 }
 
@@ -40,6 +42,8 @@ body {
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
 }
+/* Keyboard focus wears the theme's color instead of the browser's own ring. */
+:where(button, a, select, [role="button"], summary):focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 65%, transparent); outline-offset: 2px; }
 button { font: inherit; color: inherit; }
 input, textarea, select { font: inherit; color: var(--ink); }
 [hidden] { display: none !important; }
@@ -111,7 +115,7 @@ input, textarea, select { font: inherit; color: var(--ink); }
 
 .section-label { font-size: 12px; font-weight: 600; color: var(--ink-soft); margin-bottom: 10px; }
 #greeting .hello { font-size: 13px; color: var(--ink-soft); }
-#greeting .date { font: 600 21px/1.2 var(--serif); margin: 3px 0; }
+#greeting .date { font: 600 21px/1.2 var(--serif); margin: 3px 0; text-wrap: balance; }
 #greeting .summary { font-size: 13px; color: var(--ink-soft); }
 
 .next-card { border-left: 3px solid var(--c); padding: 2px 0 2px 12px; }
@@ -176,11 +180,11 @@ input, textarea, select { font: inherit; color: var(--ink); }
 
 #main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; background: var(--paper); }
 #topbar { display: flex; align-items: center; gap: 12px; padding: 14px 18px 6px 14px; }
-#week-title { font: 600 28px/1.2 var(--serif); margin: 0; white-space: nowrap; }
+#week-title { font: 600 28px/1.2 var(--serif); margin: 0; white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 #week-title .yr { font-weight: 400; color: var(--ink-soft); }
 #week-note { flex: 1; text-align: right; font-size: 12px; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#week-note.warn { color: var(--accent); }
-.toolbar { display: flex; align-items: center; gap: 8px; }
+#week-note.warn { color: var(--alert); }
+.toolbar { display: flex; align-items: center; gap: 8px; margin-left: auto; flex-shrink: 0; }
 .toolbar .group { display: flex; gap: 0; }
 
 #dayheader { display: flex; padding-right: var(--sbw, 0px); border-bottom: 1px solid var(--line); }
@@ -246,7 +250,8 @@ input, textarea, select { font: inherit; color: var(--ink); }
 .ev .topic { font-size: 11px; opacity: .78; margin-top: 2px; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .ev.compact .body { padding: 3px 6px 3px 9px; display: flex; gap: 5px; align-items: baseline; white-space: nowrap; }
 .ev.compact .name { flex: none; max-width: 70%; -webkit-line-clamp: 1; }
-.ev .warn { position: absolute; top: 5px; right: 5px; color: var(--accent); }
+.ev .warn { position: absolute; top: 5px; right: 5px; color: var(--alert); }
+.ev.has-warn .body { padding-right: 16px; }
 .ev .warn .ico { width: 11px; height: 11px; }
 .ev .resize { position: absolute; left: 0; right: 0; bottom: 0; height: 9px; cursor: ns-resize; }
 .bracket {
@@ -255,7 +260,7 @@ input, textarea, select { font: inherit; color: var(--ink); }
 }
 .bracket.open-top { border-top: 0; }
 .bracket.open-bottom { border-bottom: 0; }
-.overlap-bar { position: absolute; width: 4px; border-radius: calc(2px * var(--rs)); background: var(--accent); pointer-events: none; z-index: 80; }
+.overlap-bar { position: absolute; width: 4px; border-radius: calc(2px * var(--rs)); background: var(--alert); pointer-events: none; z-index: 80; }
 
 .ghost {
   position: absolute; border-radius: calc(6px * var(--rs)); pointer-events: none; z-index: 90;
@@ -372,7 +377,7 @@ input, textarea, select { font: inherit; color: var(--ink); }
 .boxed:focus, .field:focus-visible { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); }
 input[type="date"].boxed, input[type="time"].boxed { min-width: 0; }
 textarea.boxed { width: 100%; min-height: 72px; resize: vertical; }
-.swatches { display: flex; gap: 6px; justify-content: flex-end; flex: 1; }
+.swatches { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; flex: 1; min-width: 0; }
 .swatches button {
   width: 22px; height: 22px; border-radius: 50%; border: 0; padding: 0; cursor: pointer; background: var(--c);
   display: grid; place-items: center; color: var(--on-c, #fff); font-size: 11px; font-weight: 700; transition: transform .1s ease;
@@ -472,8 +477,24 @@ textarea.boxed { width: 100%; min-height: 72px; resize: vertical; }
   .settings { flex-direction: column; height: 100%; }
   .settings .tabs { width: auto; flex-direction: row; overflow-x: auto; padding: 10px; border-right: 0; border-bottom: 1px solid var(--line); }
   .settings .tabs h2 { display: none; }
+  /* Done stays in reach at the end of the scrolling tab row. */
+  .settings .tabs .close-row { margin: 0 0 0 auto; position: sticky; right: -10px; display: flex; align-items: center; padding: 0 10px 0 12px; margin-right: -10px; background: linear-gradient(to right, transparent, var(--sidebar) 10px); }
   .settings .tab { white-space: nowrap; }
   .settings .pages { padding: 18px 16px 300px; }
+  .editor .body { padding: 10px 12px 16px; }
+}
+/* Phones: the toolbar keeps Today, the week arrows and New; hour height and Exact Times are in Settings. */
+@media (max-width: 560px) {
+  #topbar { gap: 6px; padding: 10px 8px 4px 6px; }
+  #week-title { font-size: 20px; }
+  .toolbar { gap: 4px; }
+  .toolbar .group:has(#zoom-in), #exact-btn { display: none; }
+  .swatches { gap: 4px; }
+  .editor .swatches button, .editor .swatches .wheel-sw { width: 20px; height: 20px; }
+  .editor .frow { gap: 8px; }
+}
+@media (max-width: 380px) {
+  #week-title .yr { display: none; }
 }
 
 /* ---------- Homework ---------- */
@@ -490,7 +511,7 @@ textarea.boxed { width: 100%; min-height: 72px; resize: vertical; }
 .hw-body:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: calc(4px * var(--rs)); }
 .hw-body .t { font-size: 13px; overflow-wrap: anywhere; }
 .hw-body .s { font-size: 11.5px; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hw-body .urgent { color: var(--accent); }
+.hw-body .urgent { color: var(--alert); }
 .hw-row.done .t { color: var(--ink-faint); text-decoration: line-through; }
 .hw-form { width: 340px; gap: 12px; }
 .hw-form input[type="text"], .hw-form select, .hw-form input[type="date"] {
@@ -498,7 +519,8 @@ textarea.boxed { width: 100%; min-height: 72px; resize: vertical; }
   border: 1px solid var(--line); border-radius: calc(7px * var(--rs)); padding: 6px 9px;
 }
 .hw-form input[type="text"]:focus, .hw-form select:focus, .hw-form input[type="date"]:focus { outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); }
-.hw-fields { display: grid; grid-template-columns: auto 1fr; gap: 10px 12px; align-items: center; font-size: 13px; }
+.hw-fields { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 12px; align-items: center; font-size: 13px; }
+.hw-fields select, .hw-fields input { min-width: 0; width: 100%; box-sizing: border-box; }
 .hw-fields label { color: var(--ink-soft); }
 .hw-acts { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
 .hw-acts .spacer { flex: 1; }

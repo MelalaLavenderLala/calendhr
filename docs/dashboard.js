@@ -45,8 +45,10 @@ async function load() {
   if (q.has('demo')) {
     const role = ROLE_NAME[q.get('as')] ? q.get('as') : 'owner';
     show(role, role === 'mod' ? null : demoData(), true);
-    showReports(demoReports().filter(r => role === 'owner' || !r.flagged), role, null);
-    if (role === 'owner') showTeam(demoTeam(), null);
+    // The buttons work on the sample only: nothing is saved.
+    const none = async () => {};
+    showReports(demoReports().filter(r => role === 'owner' || !r.flagged), role, { done: none, remove: role === 'mod' ? null : none });
+    if (role === 'owner') showTeam(demoTeam(), { set: none, remove: none });
     return;
   }
   if (!cfg.apiKey) return message('Sign-in isn’t set up for this site.');
@@ -173,7 +175,7 @@ function render(rows, demo) {
     </div>
     <section class="card">
       <h2>Active people per day</h2>
-      <p class="note">Last 30 days. Each person counts once a day, whether on the web, the Mac or both.</p>
+      <p class="note">Last 30 days. Each person counts once a day, whether on the web, the Mac or both. Days follow UTC time, so everyone shares the same calendar day.</p>
       <div class="chart" id="chart"></div>
       <details><summary>Show as a table</summary>
         <table><tr><th>Day</th><th>Active people</th></tr>
@@ -220,13 +222,21 @@ function showReports(list, role, act, problem) {
       ${r.details ? `<p class="rmeta">${esc(r.details)}</p>` : ''}
     </article>`).join('')}`;
   if (!act) return;
+  const fail = (b, e) => { b.disabled = false; alert('Couldn’t save that: ' + (e.message || e)); };
   el.querySelectorAll('.report').forEach(a => {
     const r = list.find(x => x.id === a.dataset.id);
-    a.querySelector('[data-done]').onclick = async () => { await act.done(r.id, !r.done); r.done = !r.done; showReports(list, role, act); };
+    const done = a.querySelector('[data-done]');
+    done.onclick = async () => {
+      done.disabled = true;
+      try { await act.done(r.id, !r.done); } catch (e) { return fail(done, e); }
+      r.done = !r.done; showReports(list, role, act);
+    };
     const del = a.querySelector('[data-del]');
     if (del) del.onclick = async () => {
       if (!confirm('Delete this report? It can’t be brought back.')) return;
-      await act.remove(r.id); list.splice(list.indexOf(r), 1); showReports(list, role, act);
+      del.disabled = true;
+      try { await act.remove(r.id); } catch (e) { return fail(del, e); }
+      list.splice(list.indexOf(r), 1); showReports(list, role, act);
     };
   });
 }

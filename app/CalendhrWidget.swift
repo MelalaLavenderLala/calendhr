@@ -152,6 +152,7 @@ private enum WTheme {
     static let ink = Color(light: 0x1C2428, dark: 0xE5EAEC)
     static let inkSoft = Color(light: 0x64707A, dark: 0x8E99A1)
     static let accent = Color(light: 0x23866A, dark: 0x4FC09A)
+    static let alert = Color(light: 0xC2452D, dark: 0xF07A62)   // homework that's due or late
     static let line = Color(light: 0xDFE5E9, dark: 0x242B30)
     static let palette: [UInt32] = [0xC9805F, 0xCB9D45, 0x7C9E78, 0x939B5A, 0x6B90B1, 0x9A7BA4, 0xC98894, 0x8D8984]
     static func color(_ i: Int?) -> Color {
@@ -323,7 +324,7 @@ struct CalendhrWidgetView: View {
                     Spacer(minLength: 4)
                     let label = dueLabel(h.due, now: entry.date)
                     Text(label).font(.system(size: 11))
-                        .foregroundStyle(label == "Late" || label == "Today" ? WTheme.accent : WTheme.inkSoft)
+                        .foregroundStyle(label == "Late" || label == "Today" ? WTheme.alert : WTheme.inkSoft)
                 }
             }
             if entry.homework.count > limit {

@@ -181,6 +181,9 @@ enum Theme {
     }
     static var accent: Color { c(7) }
     static var accentOnInk: Color { c(8) }
+    /// Warnings (overlaps, homework that's due or late): a brick red in every theme, so they never look
+    /// like the theme's green, blue or purple accent. Same as the website's --alert.
+    static var alert: Color { Color(light: 0xC2452D, dark: 0xF07A62) }
     /// Dark or white text, whichever reads better on a filled color (WCAG contrast).
     static func onColor(_ c: Color) -> Color {
         guard let n = NSColor(c).usingColorSpace(.sRGB) else { return .white }
@@ -1464,7 +1467,7 @@ struct WeekView: View {
                                     : "Exact times · \(spelledCount(n).lowercased()) \(n == 1 ? "overlap" : "overlaps") this week")
                     }
                     .font(Theme.body(13, n == 0 ? .regular : .medium))
-                    .foregroundStyle(n == 0 ? Theme.inkSoft : Theme.accent)
+                    .foregroundStyle(n == 0 ? Theme.inkSoft : Theme.alert)
                     .padding(.trailing, 22)
                     .transition(.opacity)
                 } else if placed.isEmpty {
@@ -1566,7 +1569,7 @@ struct WeekView: View {
             let y = CGFloat(r.from) / 60 * hourHeight
             let h = max(CGFloat(r.to - r.from) / 60 * hourHeight, 4)
             Capsule()
-                .fill(Theme.accent)
+                .fill(Theme.alert)
                 .frame(width: 4, height: h)
                 .position(x: CGFloat(r.day) * colW + colW - 5, y: y + h / 2)
                 .allowsHitTesting(false)
@@ -2115,7 +2118,7 @@ struct EventCard: View {
             if overlapMark && !tiny {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(Theme.body(8.5, .bold))
-                    .foregroundStyle(Theme.accent)
+                    .foregroundStyle(Theme.alert)
                     .padding(.top, compact ? 4 : 6).padding(.trailing, 5)
                     .accessibilityHidden(true)
             }
@@ -2964,7 +2967,7 @@ struct HomeworkRow: View {
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 0) {
                     if !compact, let name = model.className(item.classKey) { Text(name + " · ") }
-                    Text(due.text).foregroundStyle(!item.done && due.urgent ? Theme.accent : Theme.inkSoft)
+                    Text(due.text).foregroundStyle(!item.done && due.urgent ? Theme.alert : Theme.inkSoft)
                 }
                 .font(Theme.body(11.5))
                 .foregroundStyle(Theme.inkSoft)
@@ -3549,7 +3552,7 @@ struct ImportCard: View {
         }
         Text("In Google Calendar: Settings → your calendar → “Secret address in iCal format”.")
             .font(Theme.body(11.5)).foregroundStyle(Theme.inkSoft).fixedSize(horizontal: false, vertical: true)
-        if let problem { Text(problem).font(Theme.body(12)).foregroundStyle(Theme.accent) }
+        if let problem { Text(problem).font(Theme.body(12)).foregroundStyle(Theme.alert) }
         HStack { Spacer(); Button("Cancel", action: close).buttonStyle(CozyButtonStyle()).keyboardShortcut(.cancelAction) }
     }
 
